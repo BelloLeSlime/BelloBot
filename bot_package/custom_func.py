@@ -606,7 +606,7 @@ async def warn_no_more_credits(message = None, ctx = None):
     elif ctx:
         await ctx.send(embed=embed)
 
-async def send_as_profile(name, pp_url, guild_id: int, content, bot: commands.Bot, channel_id):
+async def send_as_profile(name, pp_url, guild_id: int, content, embed, bot: commands.Bot, channel_id):
     profiles = get_profiles(guild_id)
     profile = profiles[name]
 
@@ -619,6 +619,7 @@ async def send_as_profile(name, pp_url, guild_id: int, content, bot: commands.Bo
 
     await webhook.send(
         content=content,
+        embed=embed,
         username=name,
         avatar_url=pp_url
     )
