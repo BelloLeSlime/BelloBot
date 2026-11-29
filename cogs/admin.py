@@ -18,6 +18,10 @@ async def config_autocomplete(interaction: discord.Interaction, current: str):
         app_commands.Choice(name=key, value=key) for key in config_value_types.keys()
     ]
 
+async def profile_plus_bellobot_autocomplete(interaction: discord.Interaction, current: str):
+    return [app_commands.Choice(name="BelloBot", value="BelloBot")]+[app_commands.Choice(name=profile, value=profile) for profile in Cf.get_profiles(interaction.guild.id)]
+
+
 class Admin(commands.Cog):
     """
     Toutes les commandes admin, donc réservés aux administrateurs de serveur.
@@ -285,8 +289,8 @@ class Admin(commands.Cog):
 
     @commands.hybrid_command(name="embed")
     @commands.has_permissions(administrator=True)
-    @app_commands.autocomplete(color=embed_color_autocomplete)
-    async def embed(self, ctx: commands.Context, title: str, description: str, color: str):
+    @app_commands.autocomplete(color=embed_color_autocomplete, profile=profile_plus_bellobot_autocomplete)
+    async def embed(self, ctx: commands.Context, title: str, description: str, color: str, profile: str="BelloBot"):
         """
         ADMIN SEULEMENT - Envoie un message embed
         :param ctx: Context
@@ -306,7 +310,12 @@ class Admin(commands.Cog):
         color = color_dict[color]
         description = description.replace("\\n", "\n")
         embed = discord.Embed(title=title, description=description, color=color)
-        await ctx.channel.send(embed=embed)
+        if profile == "BelloBot":
+            await ctx.channel.send(embed=embed)
+        else:
+            profiles = Cf.get_profiles(ctx.guild.id)
+            pp_url = profiles[profile]["pp_url"]
+            await Cf.send_as_profile(profile, pp_url, ctx.guild.id, "", embed, self.bot, ctx.channel.id)
         await ctx.send("Votre Embed a bien été envoyé", ephemeral=True)
 
     @guild_only
