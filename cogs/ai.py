@@ -87,6 +87,7 @@ class Ai(commands.Cog):
                         guild_id=ctx.guild.id,
                         content=to_send,
                         bot=self.bot,
+                        channel_id=ctx.channel.id,
                     )
         except errors.ServerError:
             await ctx.send(
@@ -258,6 +259,7 @@ class Ai(commands.Cog):
         :param keyword: Pour le ping
         :return:
         """
+        await ctx.defer(ephemeral=True)
         config = Cf.get_config(ctx.guild.id)
         if not config["enable_ai"]:
             await ctx.send(embed=discord.Embed(color=discord.Color.red(),description=f"Désolé, mais l'IA n'est pas activé sur ce serveur !"),ephemeral=True)
@@ -270,8 +272,16 @@ class Ai(commands.Cog):
         if name == "BelloBot":
             await ctx.send(f"Vous ne pouvez pas utiliser BelloBot comme nom de profil.", ephemeral=True)
             return
-        webhook = await ctx.channel.create_webhook(name=name)
-        profiles[name] = {"pp_url": avatar_url, "keyword": keyword, "webhook_id": webhook.id}
+        webhook_id = {}
+        main_webhook_id = None
+        for channel in ctx.guild.channels:
+            if isinstance(channel, discord.CategoryChannel):
+                continue
+            webhook = await channel.create_webhook(name=name)
+            webhook_id[str(channel.id)] = webhook.id
+            if main_webhook_id is None:
+                main_webhook_id = webhook.id
+        profiles[name] = {"pp_url": avatar_url, "keyword": keyword, "webhook_id": webhook_id, "main_webhook_id": main_webhook_id}
         Cf.set_profiles(ctx.guild.id, profiles)
 
         await ctx.send(f"Vous avez bien créé un profil au nom de **{name}**. Donnez lui des règles et du lore avec `/remembers_add`.", ephemeral=True)

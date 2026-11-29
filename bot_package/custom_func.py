@@ -28,8 +28,8 @@ def write_file(message: str, path: str):
     :return:
     """
     message = message.replace("\n", " ")
-    with open(path, "a", encoding="utf-8") as file:
-        file.write(message + "\n")
+    with open(path, "w", encoding="utf-8") as file:
+        file.write(message)
 
 def read_file(path: str):
     """
@@ -37,11 +37,8 @@ def read_file(path: str):
     :param path: Path to the file
     :return:
     """
-    lines = []
     with open(path, "r", encoding="utf-8") as file:
-        for line in file:
-            lines.append(line)
-    return lines
+        return file.read()
 
 def write_json(data: dict, path: str):
     """
@@ -274,15 +271,33 @@ async def check_level_up(bot, user, guild):
 
 #------------------------------------------------------------GET AND SET DATA
 
+def get_known_webhooks(guild_id):
+    profiles = get_profiles(guild_id)
+    webhooks = {}
+    wh = []
+    for profile in profiles:
+        for webhook in profiles[profile]["webhook_id"].values():
+            wh.append(webhook)
+        webhooks[profiles[profile]["main_webhook_id"]] = wh
+    return webhooks
+
 def get_global_config():
     return read_json("configuration.json")
 
 def get_user_data(user_id, guild_id):
+    webhooks = get_known_webhooks(guild_id)
+    for profile, wh in webhooks.items():
+        if user_id in wh:
+            user_id = profile
     check_guild_has_presence(guild_id)
     check_has_data_file(user_id, guild_id)
     return read_json(f"files/user_info/{guild_id}/{user_id}.json")
 
 def set_user_data(user_id, guild_id, data):
+    webhooks = get_known_webhooks(guild_id)
+    for profile, wh in webhooks.items():
+        if user_id in wh:
+            user_id = profile
     check_guild_has_presence(guild_id)
     check_has_data_file(user_id, guild_id)
     write_json(data, f"files/user_info/{guild_id}/{user_id}.json")
@@ -352,19 +367,33 @@ def get_messages(bot, guild_id, profile="BelloBot"):
         time = msg["time"]
         if isinstance(author, str):
             author = int(author.removesuffix(profile))
-        if author == bot.user.id:
-            messages.append({"role": "model", "parts": [{"text": content}]})
+        webhooks = get_known_webhooks(guild_id)
+        if profile != "BelloBot":
+            role = "user"
+            main_webhook_id = get_profiles(guild_id)[profile]["main_webhook_id"]
+            for prfl, wh in webhooks.items():
+                if author in wh and prfl==main_webhook_id:
+                    role = "model"
+                    break
         else:
+            role = "model" if author == bot.user.id else "user"
+        if role == "user":
             username = get_username(author)
             if username is None:
                 username = f"User {author}"
                 author=""
             messages.append({"role": "user", "parts": [{"text": str({"author": username+(f" (id: {author})" if isinstance(author, int) else ""), "content": content, "channel": channel, "time": datetime.fromisoformat(time).__format__("%d/%m/%Y %H:%M:%S")})}]})
+        else:
+            messages.append({"role": "model", "parts": [{"text": content}]})
     max_messages = read_json(f"files/config/{guild_id}.json")["max_messages_in_memory"]
     messages = messages[-max_messages:]
     return messages
 
 def add_message(guild_id, author, content, channel, time, dm=False):
+    webhooks = get_known_webhooks(guild_id)
+    for profile, wh in webhooks.items():
+        if author in wh:
+            author = profile
     if not dm:
         messages = read_json(f"files/messages/{guild_id}.json")
         messages["messages"].append({"author": author, "content": content, "channel": channel, "time": time})
@@ -577,11 +606,14 @@ async def warn_no_more_credits(message = None, ctx = None):
     elif ctx:
         await ctx.send(embed=embed)
 
-async def send_as_profile(name, pp_url, guild_id: int, content, bot: commands.Bot):
+async def send_as_profile(name, pp_url, guild_id: int, content, bot: commands.Bot, channel_id):
     profiles = get_profiles(guild_id)
     profile = profiles[name]
 
-    webhook_id = int(profile["webhook_id"])
+    try:
+        webhook_id = int(profile["webhook_id"][str(channel_id)])
+    except KeyError:
+        webhook_id = [int(profile["webhook_id"][webhook]) for webhook in profile["webhook_id"]][0]
 
     webhook = await bot.fetch_webhook(webhook_id)
 
@@ -601,24 +633,20 @@ async def get_active_profile(message: discord.Message) -> str:
             return name
 
     if message.reference and message.reference.message_id:
-        try:
-            replied_message = (
-                message.reference.resolved
-                if isinstance(
-                    message.reference.resolved,
-                    discord.Message
-                )
-                else await message.channel.fetch_message(
-                    message.reference.message_id
-                )
+        replied_message = (
+            message.reference.resolved
+            if isinstance(
+                message.reference.resolved,
+                discord.Message
             )
-            if replied_message.webhook_id is not None:
-                for name, data in profiles.items():
-                    if data.get("webhook_id") == replied_message.webhook_id:
-                        return name
-
-        except discord.NotFound:
-            print("404")
+            else await message.channel.fetch_message(
+                message.reference.message_id
+            )
+        )
+        if replied_message.webhook_id is not None:
+            for name, data in profiles.items():
+                if data.get("webhook_id")[str(message.channel.id)] == replied_message.webhook_id:
+                    return name
 
     return "BelloBot"
 
@@ -643,6 +671,8 @@ async def ai_process(bot: commands.Bot, message: discord.Message):
     if message.channel.id in ai_ignore["channels"]:
         return
 
+    if not "usernames.json" in os.listdir("./files/"):
+        write_json({}, "files/usernames.json")
     usernames = read_json("files/usernames.json")
     usernames[str(message.author.id)] = message.author.display_name
     write_json(usernames, "files/usernames.json")
@@ -701,6 +731,7 @@ async def ai_process(bot: commands.Bot, message: discord.Message):
                         guild_id=message.guild.id,
                         content=to_send,
                         bot=bot,
+                        channel_id=message.channel.id,
                     )
         except errors.ServerError:
             await message.channel.send(
@@ -979,6 +1010,42 @@ async def edit_counting_process(bot, before: discord.Message, after: discord.Mes
         if counting_config["warn_at_modified_message"] and before.content.isdigit() and int(before.content) == counting_config["number"]:
             await after.reply(f"ATTENTION, {after.author.mention} a modifié son message de **{before.content}** à **{after.content}**. Le prochain nombre est **{counting_config["number"] + 1}**.")
 
+async def edit_ai_process(bot, before: discord.Message, after: discord.Message):
+    config = get_config(after.guild.id)
+    if not config["enable_ai"]:
+        return
+
+    ai_ignore = get_ai_ignore(after.guild.id)
+    if after.channel.id in ai_ignore["channels"]:
+        return
+
+    if not str(after.guild.id) + ".json" in os.listdir("./files/messages/"):
+        return
+
+    messages = read_json(f"files/messages/{after.guild.id}.json")
+    message = None
+    for msg in messages["messages"]:
+        if msg["author"] == before.author.id and msg["content"] == before.content and msg["channel"] == before.channel.name:
+            message = msg
+            break
+    if message:
+        message["content"] = after.content
+        write_json(messages, f"files/messages/{after.guild.id}.json")
+
+async def edit_dm_process(bot, before: discord.Message, after: discord.Message):
+    if not str(after.author.id) + ".json" in os.listdir("./files/dms/"):
+        return
+
+    messages = read_json(f"files/dms/{after.author.id}.json")
+    message = None
+    for msg in messages["messages"]:
+        if msg["author"] == before.author.id and msg["content"] == before.content:
+            message = msg
+            break
+    if message:
+        message["content"] = after.content
+        write_json(messages, f"files/dms/{after.author.id}.json")
+
 #------------------------------------------------------------ON MESSAGE DELETE PROCESS
 
 async def delete_counting_process(bot, message: discord.Message):
@@ -995,16 +1062,42 @@ async def delete_counting_process(bot, message: discord.Message):
             await channel.send(
                 f"{automatic_message}ATTENTION, {message.author.mention} a supprimé son message **{message.content}**. Le prochain nombre est **{counting_config["number"] + 1}**.")
 
+async def delete_ai_process(bot, message: discord.Message):
+    config = get_config(message.guild.id)
+    if not config["enable_ai"]:
+        return
+
+    ai_ignore = get_ai_ignore(message.guild.id)
+    if message.channel.id in ai_ignore["channels"]:
+        return
+
+    if not str(message.guild.id) + ".json" in os.listdir("./files/messages/"):
+        return
+
+    messages = read_json(f"files/messages/{message.guild.id}.json")
+    for msg in messages["messages"]:
+        if msg["author"] == message.author.id and msg["content"] == message.content and msg["channel"] == message.channel.name:
+            messages["messages"].remove(msg)
+            break
+    write_json(messages, f"files/messages/{message.guild.id}.json")
+
+async def delete_dm_process(bot, message: discord.Message):
+    if not str(message.author.id) + ".json" in os.listdir("./files/dms/"):
+        return
+
+    messages = read_json(f"files/dms/{message.author.id}.json")
+    for msg in messages["messages"]:
+        if msg["author"] == message.author.id and msg["content"] == message.content:
+            messages["messages"].remove(msg)
+            break
+    write_json(messages, f"files/dms/{message.author.id}.json")
+
 #------------------------------------------------------------ON MESSAGE FUNCTIONS
 
 async def on_message(bot, message: discord.Message):
     if message.guild is None:
         await dm_process(bot, message) #if the message comes from a DM
         return
-
-    # checks if the user and guild have files
-    check_guild_has_presence(message.guild.id)
-    check_has_data_file(message.author.id, message.guild.id)
 
     await ai_process(bot, message) #asks something to the AI if mentionned
 
@@ -1017,10 +1110,18 @@ async def on_message(bot, message: discord.Message):
     await quests_process(bot, message)
 
 async def on_message_edit(bot, before: discord.Message, after: discord.Message):
-    await edit_counting_process(bot, before, after)
+    if after.guild:
+        await edit_counting_process(bot, before, after)
+        await edit_ai_process(bot, before, after)
+    else:
+        await edit_dm_process(bot, before, after)
 
 async def on_message_delete(bot, message: discord.Message):
-    await delete_counting_process(bot, message)
+    if message.guild:
+        await delete_counting_process(bot, message)
+        await delete_ai_process(bot, message)
+    else:
+        await delete_dm_process(bot, message)
 
 #------------------------------------------------------------CHECK LOOP
 
