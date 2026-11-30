@@ -1,0 +1,29 @@
+critical error - expected token to be a str, received NoneType instead - 2026-03-24 09:41:21.781165
+critical error - expected token to be a str, received NoneType instead - 2026-03-24 09:46:48.156933
+critical error - expected token to be a str, received NoneType instead - 2026-03-24 09:47:01.067810
+critical error - expected token to be a str, received NoneType instead - 2026-03-24 09:52:35.624079
+connected - BelloBot (test) - 2026-03-24 09:56:28.325573
+exiting - BelloBot (test) - 2026-03-24 09:59:16.068624
+connected - BelloBot (test) - 2026-03-24 09:59:26.745436
+message - Bello le Slime :  - 2026-03-24 10:00:09.469679
+exiting - BelloBot (test) - 2026-03-24 10:00:31.378463
+connected - BelloBot (test) - 2026-03-24 10:00:46.436847
+message - Bello le Slime :  - 2026-03-24 10:01:25.422588
+exiting - BelloBot (test) - 2026-03-24 10:02:06.888966
+connected - BelloBot (test) - 2026-03-24 10:02:18.517251
+message - Bello le Slime :  - 2026-03-24 10:02:22.763968
+message - Bello le Slime :  - 2026-03-24 10:02:45.375776
+exiting - BelloBot (test) - 2026-03-24 10:07:22.220496
+connected - BelloBot (test) - 2026-03-24 10:46:12.280481
+message - Bello le Slime :  - 2026-03-24 10:49:15.224225
+message - Bello le Slime :  - 2026-03-24 10:50:02.120208
+message - Bello le Slime : jpense que je vais dire non, vu qu'on peut même pas faire de fangame tranquille - 2026-03-24 10:51:09.091780
+message - Bello le Slime :  - 2026-03-24 11:00:11.105574
+connected - BelloBot (test) - 2026-03-24 12:46:41.227244
+exiting - BelloBot (test) - 2026-03-24 13:37:54.580935
+critical error - 'NoneType' object has no attribute 'sequence' - 2026-03-27 11:50:05.914614
+exiting - BelloBot (test) - 2026-03-27 11:50:05.918536
+connected - BelloBot (test) - 2026-03-27 11:50:53.419474
+exiting - BelloBot (test) - 2026-03-27 12:02:12.703451
+critical error - 'NoneType' object has no attribute 'sequence' - 2026-03-27 14:03:42.774173
+exiting - BelloBot (test) - 2026-03-27 14:03:42.782380
