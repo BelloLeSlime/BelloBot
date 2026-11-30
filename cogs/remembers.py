@@ -8,7 +8,7 @@ from bot_package.data import automatic_message
 class RememberCreation(discord.ui.Modal, title="Création d'un remember"):
     def __init__(self, guild_id, profile):
         super().__init__()
-        self.content = discord.ui.TextInput(placeholder="Tu es...", style=discord.TextStyle.short)
+        self.content = discord.ui.TextInput(placeholder="Tu es...", style=discord.TextStyle.paragraph)
         self.profile = discord.ui.Select(options=profile_options(guild_id), placeholder="Choisis un profil", required=False)
         self.add_item(discord.ui.Label(
             text="Contenu",
