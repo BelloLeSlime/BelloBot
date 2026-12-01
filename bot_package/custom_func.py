@@ -624,14 +624,17 @@ async def send_as_profile(name, pp_url, guild_id: int, content, embed=None, bot:
         avatar_url=pp_url
     )
 
-async def get_active_profile(message: discord.Message) -> str:
+async def get_active_profiles(bot, message: discord.Message) -> str:
     profiles = get_profiles(message.guild.id)
-
+    active_profiles = []
     for name, data in profiles.items():
         keyword = data.get("keyword")
 
         if keyword and keyword.lower() in message.content.lower():
-            return name
+            active_profiles.append(name)
+
+    if bot.user.mention in message.content:
+        active_profiles.append("BelloBot")
 
     if message.reference and message.reference.message_id:
         replied_message = (
@@ -647,9 +650,9 @@ async def get_active_profile(message: discord.Message) -> str:
         if replied_message.webhook_id is not None:
             for name, data in profiles.items():
                 if data.get("webhook_id")[str(message.channel.id)] == replied_message.webhook_id:
-                    return name
+                    active_profiles.append(name)
 
-    return "BelloBot"
+    return active_profiles
 
 #------------------------------------------------------------ON MESSAGE PROCESS
 
@@ -678,68 +681,64 @@ async def ai_process(bot: commands.Bot, message: discord.Message):
     usernames[str(message.author.id)] = message.author.display_name
     write_json(usernames, "files/usernames.json")
 
-    profiles = get_profiles(message.guild.id)
-
     content = message.content
-    profile = await get_active_profile(message)
-    should_respond = (
-        (bot.user in message.mentions
-        or profile != "BelloBot")
-        and (message.author != bot.user or not message.webhook_id)
-    )
+    active_profiles = await get_active_profiles(bot, message)
+    should_respond = message.author != bot.user or not message.webhook_id
     if should_respond:
-        try:
-            async with message.channel.typing():
-                answer = await ask_ai(
-                    str({
-                        "author": f"{message.author.display_name} (id: {message.author.id})",
-                        "content": content,
-                        "channel": message.channel.name,
-                        "time": datetime.now().strftime(
-                            "%d/%m/%Y/ %H:%M:%S"
-                        )
-                    }),
-                    message.author.display_name,
-                    message.guild.id,
-                    emojis=await message.guild.fetch_emojis(),
-                    guild_name=message.guild.name,
-                    guild_description=message.guild.description,
-                    bot=bot,
-                    usernames=usernames,
-                    profile=profile
-                )
-                to_send = await parse_text(
-                    bot,
-                    answer,
-                    message,
-                    False,
-                    profile
-                )
-                add_message(
-                    message.guild.id,
-                    message.author.id,
-                    content,
-                    message.channel.name,
-                    datetime.now().isoformat()
-                )
-                if profile == "BelloBot":
-                    await message.reply(to_send)
-                else:
-                    profile_data = profiles[profile]
-                    await send_as_profile(
-                        name=profile,
-                        pp_url=profile_data["pp_url"],
-                        guild_id=message.guild.id,
-                        content=to_send,
+        profiles = get_profiles(message.guild.id)
+        for profile in active_profiles:
+            try:
+                async with message.channel.typing():
+                    answer = await ask_ai(
+                        str({
+                            "author": f"{message.author.display_name} (id: {message.author.id})",
+                            "content": content,
+                            "channel": message.channel.name,
+                            "time": datetime.now().strftime(
+                                "%d/%m/%Y/ %H:%M:%S"
+                            )
+                        }),
+                        message.author.display_name,
+                        message.guild.id,
+                        emojis=await message.guild.fetch_emojis(),
+                        guild_name=message.guild.name,
+                        guild_description=message.guild.description,
                         bot=bot,
-                        channel_id=message.channel.id,
+                        usernames=usernames,
+                        profile=profile
                     )
-        except errors.ServerError:
-            await message.channel.send(
-                f"{automatic_message}Désolé, mais le serveur de Google peine "
-                "en ce moment, ou il n'y a plus de crédits. "
-                "Veuillez réessayer plus tard !"
-            )
+                    to_send = await parse_text(
+                        bot,
+                        answer,
+                        message,
+                        False,
+                        profile
+                    )
+                    add_message(
+                        message.guild.id,
+                        message.author.id,
+                        content,
+                        message.channel.name,
+                        datetime.now().isoformat()
+                    )
+                    if profile == "BelloBot":
+                        await message.reply(to_send)
+                    else:
+                        profile_data = profiles[profile]
+                        await send_as_profile(
+                            name=profile,
+                            pp_url=profile_data["pp_url"],
+                            guild_id=message.guild.id,
+                            content=to_send,
+                            bot=bot,
+                            channel_id=message.channel.id,
+                        )
+            except errors.ServerError:
+                await message.channel.send(
+                    f"{automatic_message}Désolé, mais le serveur de Google peine "
+                    "en ce moment, ou il n'y a plus de crédits. "
+                    "Veuillez réessayer plus tard !"
+                )
     else:
         add_message(
             message.guild.id,
