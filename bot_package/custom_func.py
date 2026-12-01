@@ -647,9 +647,11 @@ async def get_active_profiles(bot, message: discord.Message) -> str:
                 message.reference.message_id
             )
         )
+        if replied_message.author == bot.user and not "BelloBot" in active_profiles:
+            active_profiles.append("BelloBot")
         if replied_message.webhook_id is not None:
             for name, data in profiles.items():
-                if data.get("webhook_id")[str(message.channel.id)] == replied_message.webhook_id:
+                if data.get("webhook_id")[str(message.channel.id)] == replied_message.webhook_id and not name in active_profiles:
                     active_profiles.append(name)
 
     return active_profiles
@@ -686,7 +688,7 @@ async def ai_process(bot: commands.Bot, message: discord.Message):
     should_respond = message.author != bot.user or not message.webhook_id
     if should_respond:
         profiles = get_profiles(message.guild.id)
-        for profile in active_profiles:
+        for i, profile in enumerate(active_profiles):
             try:
                 async with message.channel.typing():
                     answer = await ask_ai(
@@ -714,13 +716,14 @@ async def ai_process(bot: commands.Bot, message: discord.Message):
                         False,
                         profile
                     )
-                    add_message(
-                        message.guild.id,
-                        message.author.id,
-                        content,
-                        message.channel.name,
-                        datetime.now().isoformat()
-                    )
+                    if i == 0:
+                        add_message(
+                            message.guild.id,
+                            message.author.id,
+                            content,
+                            message.channel.name,
+                            datetime.now().isoformat()
+                        )
                     if profile == "BelloBot":
                         await message.reply(to_send)
                     else:
