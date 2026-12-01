@@ -1326,7 +1326,7 @@ class Gambling(commands.Cog):
 
         for better in bets[bet]["betters"]:
             if bets[bet]["betters"][better]["option"] == (0 if winner == bets[bet]["option_1"] else 1):
-                user_data = Cf.get_user_data(ctx.guild.id, int(better))
+                user_data = Cf.get_user_data(int(better), ctx.guild.id)
                 user_data["money"]+=bets[bet]["betters"][better]["bet"]*2
                 Cf.set_user_data(better, ctx.guild.id, user_data)
 
