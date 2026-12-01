@@ -716,7 +716,7 @@ async def ai_process(bot: commands.Bot, message: discord.Message):
                         False,
                         profile
                     )
-                    if i == len(active_profiles - 1):
+                    if i == len(active_profiles) - 1:
                         add_message(
                             message.guild.id,
                             message.author.id,
