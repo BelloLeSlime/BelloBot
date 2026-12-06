@@ -53,14 +53,7 @@ class Ai(commands.Cog):
         try:
             async with ctx.channel.typing():
                 answer = await Cf.ask_ai(
-                    str({
-                        "author": f"{ctx.author.display_name} (id: {ctx.author.id})",
-                        "content": content,
-                        "channel": ctx.channel.name,
-                        "time": datetime.now().strftime(
-                            "%d/%m/%Y/ %H:%M:%S"
-                        )
-                    }),
+                    f"({ctx.author.display_name} dans {ctx.channel.name} à {datetime.now().strftime("%d/%m/%Y/ %H:%M:%S")}) {content}",
                     ctx.author.display_name,
                     ctx.guild.id,
                     emojis=await ctx.guild.fetch_emojis(),
@@ -89,6 +82,7 @@ class Ai(commands.Cog):
                         bot=self.bot,
                         channel_id=ctx.channel.id,
                     )
+                    await ctx.send(f"{profile} vous a répondu", ephemeral=True)
         except errors.ServerError:
             await ctx.send(
                 f"{automatic_message}Désolé, mais le serveur de Google peine "
