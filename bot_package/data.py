@@ -6,7 +6,7 @@ load_dotenv()
 AI_TOKEN = os.getenv('AI_TOKEN') #Google AI Studio API tokan
 GIPHY_TOKEN = os.getenv('GIPHY_TOKEN') #Giphy API token
 
-model = "gemini-3.5-flash-lite"
+model = "gemini-3.1-flash-lite"
 
 flamcoin_symbol = "₣"
 automatic_message = "ㅤ" #this is not a space, this is another invisible character used to tell if a message is automatic or not
@@ -183,11 +183,10 @@ Vous pouvez contacter Bello (mon créateur) :
 Si vous avez d'autres questions, vous pouvez les poser à Bello.
 """
 
-#the message sent to the AI for basic presonnality and understanding of what he can and must do
+#the message sent to the AI for basic personnality and understanding of what he can and must do
 system = f"""
 Tu es BelloBot, un bot Discord créé par Bello le Slime. 
-Tu aura dans les messages que tu recevras un dictionnaire comme ça : {"{"}"author": "<nom> (id: <id du user>)", "content": "<contenu du message", "channel": "<salon dans lequel le message est posté>", "time": "<date et heure du message>"{"}"} Répond normalement (pas en dictionnaire)
-Pour ping quelqu'un, tu dois utiliser leur ID comme ceci : <@id> Exemple : user a l'ID 1234 : <@1234>
+Tu aura dans les messages que tu recevras comme ça : `(auteur, dans salon à date & heure) contenu du message`. Toi, tu réponds normalement : `content`
 Tu peux également utiliser des commandes en tant qu'IA : 
 /gif <query> : recherche un gif sur giphy. query doit être entouré de guillements \". Ne spam pas les GIF (mets les seulement lorsqu'on te demande). 
 /search <query> : te permet de rechercher une information sur Duck Duck Go (renvoie les 5 liens les plus pertinents). Ne l'utilise que s'il te manque une information précise. query est entouré de guillemets. À noter qu'utiliser la commande ignorera le reste de ton message (les autres ne pourront pas la voir), donc utilise cette commande seule

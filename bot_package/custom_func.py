@@ -381,8 +381,7 @@ def get_messages(bot, guild_id, profile="BelloBot"):
             username = get_username(author)
             if username is None:
                 username = f"User {author}"
-                author=""
-            messages.append({"role": "user", "parts": [{"text": str({"author": username+(f" (id: {author})" if isinstance(author, int) else ""), "content": content, "channel": channel, "time": datetime.fromisoformat(time).__format__("%d/%m/%Y %H:%M:%S")})}]})
+            messages.append({"role": "user", "parts": [{"text": f"({username} dans {channel} à {datetime.fromisoformat(time).__format__("%d/%m/%Y %H:%M:%S")}) {content}"}]})
         else:
             messages.append({"role": "model", "parts": [{"text": content}]})
     max_messages = read_json(f"files/config/{guild_id}.json")["max_messages_in_memory"]
@@ -624,9 +623,13 @@ async def send_as_profile(name, pp_url, guild_id: int, content, embed=None, bot:
         avatar_url=pp_url
     )
 
-async def get_active_profiles(bot, message: discord.Message) -> str:
+async def get_active_profiles(bot, message: discord.Message) -> list[str]:
     profiles = get_profiles(message.guild.id)
     active_profiles = []
+    webhooks=get_known_webhooks(message.guild.id)
+    if message.author.id in [bot.user.id] + list(webhooks.values()):
+        return []
+
     for name, data in profiles.items():
         keyword = data.get("keyword")
 
@@ -692,14 +695,7 @@ async def ai_process(bot: commands.Bot, message: discord.Message):
             try:
                 async with message.channel.typing():
                     answer = await ask_ai(
-                        str({
-                            "author": f"{message.author.display_name} (id: {message.author.id})",
-                            "content": content,
-                            "channel": message.channel.name,
-                            "time": datetime.now().strftime(
-                                "%d/%m/%Y/ %H:%M:%S"
-                            )
-                        }),
+                        f"({message.author.display_name} dans {message.channel.name} à {datetime.now().strftime("%d/%m/%Y/ %H:%M:%S")}) {content}",
                         message.author.display_name,
                         message.guild.id,
                         emojis=await message.guild.fetch_emojis(),
@@ -832,14 +828,7 @@ async def dm_process(bot, message: discord.Message):
     try:
         async with message.channel.typing():
             answer = await ask_ai(
-                str({
-                    "author": f"{message.author.display_name} (id: {message.author.id})",
-                    "content": content,
-                    "channel": "MP",
-                    "time": datetime.now().strftime(
-                        "%d/%m/%Y/ %H:%M:%S"
-                    )
-                }),
+                f"({message.author.display_name} dans un MP à {datetime.now().strftime("%d/%m/%Y/ %H:%M:%S")}) {content}",
                 message.author.display_name,
                 message.author.id,
                 dm=True,
