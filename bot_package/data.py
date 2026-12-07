@@ -6,7 +6,7 @@ load_dotenv()
 AI_TOKEN = os.getenv('AI_TOKEN') #Google AI Studio API tokan
 GIPHY_TOKEN = os.getenv('GIPHY_TOKEN') #Giphy API token
 
-model = "gemini-3.1-flash-lite"
+model = "gemini-3.5-flash-lite"
 
 flamcoin_symbol = "₣"
 automatic_message = "ㅤ" #this is not a space, this is another invisible character used to tell if a message is automatic or not
@@ -57,7 +57,8 @@ random_states = [
     "BelloBot X Blobby (dans Tomodachi Life)",
     "\"Acier, Vodka, Bazar. Le slime ne bégaie jamais devant l'ennemi\" - BelloBot",
     "J'ai battu le Bad Time Simulator donc tout est possible =D",
-    "Creating Life"
+    "Creating Life",
+    "COCOMU n'est qu'une pâle copie du BelloBot que vous connaissez tous"
 ]
 
 #the keys avaiable in the /config and their respective type
