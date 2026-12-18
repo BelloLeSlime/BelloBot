@@ -51,38 +51,37 @@ class Ai(commands.Cog):
 
         content = prompt
         try:
-            async with ctx.channel.typing():
-                answer = await Cf.ask_ai(
-                    f"({ctx.author.display_name} dans {ctx.channel.name} à {datetime.now().strftime("%d/%m/%Y/ %H:%M:%S")}) {content}",
-                    ctx.author.display_name,
-                    ctx.guild.id,
-                    emojis=await ctx.guild.fetch_emojis(),
-                    guild_name=ctx.guild.name,
-                    guild_description=ctx.guild.description,
+            answer = await Cf.ask_ai(
+                f"({ctx.author.display_name} dans {ctx.channel.name} à {datetime.now().strftime("%d/%m/%Y/ %H:%M:%S")}) {content}",
+                ctx.author.display_name,
+                ctx.guild.id,
+                emojis=await ctx.guild.fetch_emojis(),
+                guild_name=ctx.guild.name,
+                guild_description=ctx.guild.description,
+                bot=self.bot,
+                usernames=usernames,
+                profile=profile
+            )
+            to_send = await Cf.parse_text(
+                self.bot,
+                answer,
+                ctx,
+                False,
+                profile
+            )
+            if profile == "BelloBot":
+                await ctx.send(to_send)
+            else:
+                profile_data = profiles[profile]
+                await Cf.send_as_profile(
+                    name=profile,
+                    pp_url=profile_data["pp_url"],
+                    guild_id=ctx.guild.id,
+                    content=to_send,
                     bot=self.bot,
-                    usernames=usernames,
-                    profile=profile
+                    channel_id=ctx.channel.id,
                 )
-                to_send = await Cf.parse_text(
-                    self.bot,
-                    answer,
-                    ctx,
-                    False,
-                    profile
-                )
-                if profile == "BelloBot":
-                    await ctx.send(to_send)
-                else:
-                    profile_data = profiles[profile]
-                    await Cf.send_as_profile(
-                        name=profile,
-                        pp_url=profile_data["pp_url"],
-                        guild_id=ctx.guild.id,
-                        content=to_send,
-                        bot=self.bot,
-                        channel_id=ctx.channel.id,
-                    )
-                    await ctx.send(f"{profile} vous a répondu", ephemeral=True)
+                await ctx.send(f"{profile} vous a répondu", ephemeral=True)
         except errors.ServerError:
             await ctx.send(
                 f"{automatic_message}Désolé, mais le serveur de Google peine "
