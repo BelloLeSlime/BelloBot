@@ -17,6 +17,7 @@ from ddgs import DDGS
 from bs4 import BeautifulSoup
 import asyncio
 from simpleeval import simple_eval
+import base64
 
 #------------------------------------------------------------FILE MANAGEMENT
 
@@ -62,6 +63,7 @@ def read_json(path: str):
 
 #------------------------------------------------------------AI STUFF
 
+client = genai.Client(api_key=AI_TOKEN)
 async def ask_ai(prompt: str, user: str|None = None, guild: int|None = None, no_memory = False, dm = False, emojis=None, guild_name=None, guild_description=None, bot=None, usernames=None, profile="BelloBot") -> str:
     """
     Uses the Google AI Studio API to ask something to an AI model
@@ -77,7 +79,6 @@ async def ask_ai(prompt: str, user: str|None = None, guild: int|None = None, no_
     :param profile: The current profile
     :return:
     """
-    client = genai.Client(api_key=AI_TOKEN)
     if not no_memory:
         if not dm:
             messages = get_messages(bot, guild, profile)
@@ -555,6 +556,9 @@ async def parse_text(bot, text, message, dm, profile):
     :return:
     """
 
+    if "/ignore" in text:
+        return None
+
     # gif
     pattern = r'/gif\s*"([^"]+)"'
 
@@ -669,7 +673,7 @@ async def ai_process(bot: commands.Bot, message: discord.Message):
     :return:
     """
 
-    if message.content.startswith(automatic_message) or message.content == "":
+    if message.content.startswith(automatic_message) or (message.content == "" and not message.attachments):
         return
 
     config = get_config(message.guild.id)
@@ -687,8 +691,28 @@ async def ai_process(bot: commands.Bot, message: discord.Message):
     write_json(usernames, "files/usernames.json")
 
     content = message.content
+
+    for attachement in message.attachments:
+        if attachement.content_type.split("/")[0] == "image":
+            try:
+                bytes = await attachement.read()
+                interaction = client.interactions.create(
+                    model=model,
+                    input=[
+                        {"type": "text",
+                         "text": f"Décris cette image avec précision. Voici le nom du fichier : {attachement.filename}"},
+                        {"type": "image", "data": base64.b64encode(bytes).decode("utf-8"),
+                         "mime_type": attachement.content_type}
+                    ]
+                )
+                content += f"(fichier ajouté : {attachement.filename}. {interaction.output_text})"
+            except Exception as e:
+                content += f"(fichier ajouté : {attachement.filename}. Erreur lors de l'ouverture du fichier : {e}"
+        else:
+            content += f"(fichier ajouté : {attachement.filename}. tu n'a pas pu l'ouvrir, car ce n'est pas une image.)"
+
     active_profiles = await get_active_profiles(bot, message)
-    should_respond = message.author != bot.user or not message.webhook_id
+    should_respond = (message.author != bot.user or not message.webhook_id) and active_profiles
     if should_respond:
         profiles = get_profiles(message.guild.id)
         for i, profile in enumerate(active_profiles):
@@ -720,6 +744,8 @@ async def ai_process(bot: commands.Bot, message: discord.Message):
                             message.channel.name,
                             datetime.now().isoformat()
                         )
+                    if to_send is None:
+                        continue
                     if profile == "BelloBot":
                         await message.reply(to_send)
                     else:
@@ -733,6 +759,13 @@ async def ai_process(bot: commands.Bot, message: discord.Message):
                             channel_id=message.channel.id,
                         )
             except errors.ServerError:
+                add_message(
+                    message.guild.id,
+                    message.author.id,
+                    content,
+                    message.channel.name,
+                    datetime.now().isoformat()
+                )
                 await message.channel.send(
                     f"{automatic_message}Désolé, mais le serveur de Google peine "
                     "en ce moment, ou il n'y a plus de crédits. "
@@ -825,6 +858,24 @@ async def dm_process(bot, message: discord.Message):
         write_json({"messages": []}, f"files/dms/{message.author.id}.json")
 
     content = message.content
+
+    for attachement in message.attachments:
+        if attachement.content_type.split("/")[0] == "image":
+            try:
+                bytes = await attachement.read()
+                interaction = client.interactions.create(
+                    model=model,
+                    input=[
+                        {"type": "text", "text": f"Décris cette image avec précision. Voici le nom du fichier : {attachement.filename}"},
+                        {"type": "image", "data": base64.b64encode(bytes).decode("utf-8"), "mime_type": attachement.content_type}
+                    ]
+                )
+                content += f"(fichier ajouté : {attachement.filename}. {interaction.output_text})"
+            except Exception as e:
+                content += f"(fichier ajouté : {attachement.filename}. Erreur lors de l'ouverture du fichier : {e}"
+        else:
+            content += f"(fichier ajouté : {attachement.filename}. tu n'a pas pu l'ouvrir, car ce n'est pas une image.)"
+
     try:
         async with message.channel.typing():
             answer = await ask_ai(
@@ -851,6 +902,14 @@ async def dm_process(bot, message: discord.Message):
             )
             await message.reply(to_send)
     except errors.ServerError:
+        add_message(
+            message.author.id,
+            message.author.id,
+            content,
+            "MP",
+            datetime.now().isoformat(),
+            dm=True
+        )
         await message.channel.send(
             f"{automatic_message}Désolé, mais le serveur de Google peine "
             "en ce moment, ou il n'y a plus de crédits. "
