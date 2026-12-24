@@ -342,7 +342,7 @@ class CraftPanel(discord.ui.View):
             output_str=output_str.removesuffix(" + ")
             recipe_str = f"- {input_str} -> {output_str}\n> Durée : {recipe["duration"]}\n"
             embed.description += recipe_str
-        embed.set_footer(text=f"Page {self.page}/{self.max_pages} • {len(self.craft)} recettes")
+        embed.set_footer(text=f"Page {self.page+1}/{self.max_pages} • {len(self.craft)} recettes")
         return embed
 
     async def edit_recipe(self, interaction: discord.Interaction, recipe_id):
@@ -493,7 +493,7 @@ class Workbench(discord.ui.View):
         self.ctx = ctx
         self.user_data = Cf.get_user_data(ctx.author.id, ctx.guild.id)
         self.page = 0
-        self.max_pages = (len(self.user_data["unlocked_recipes"]) + 4) // 25
+        self.max_pages = max(1, (len(self.user_data["unlocked_recipes"]) + 24) // 25)
         self.craft = Cf.get_craft(ctx.guild.id)
         self.shop = Cf.get_shop(ctx.guild.id)
 
@@ -568,7 +568,7 @@ class Workbench(discord.ui.View):
 
             recipe_str = f"- {output_str} {"🕔" if crafting else "✅" if can_craft else "❌"}\n> Nécessite : {input_str}\n> Durée : {recipe["duration"]}\n"
             embed.description += recipe_str
-        embed.set_footer(text=f"Page {self.page}/{self.max_pages} • {len(unlocked_recipes)} recettes débloquées")
+        embed.set_footer(text=f"Page {self.page+1}/{self.max_pages} • {len(unlocked_recipes)} recettes débloquées")
         return embed
 
     @discord.ui.button(label="Précédent", style=discord.ButtonStyle.secondary)
