@@ -1,4 +1,4 @@
-VERSION = "5.9.9"
+VERSION = "5.10"
 
 #import stuff
 import os
@@ -148,8 +148,7 @@ class Bot(commands.Bot):
         :return:
         """
         await self.change_presence(activity=discord.Game(random.choice(random_states)))
-        await Cf.check_alarm(self)
-        await Cf.check_effect_expiration(self)
+        await Cf.check_loop(self)
 
     @status_task.before_loop
     async def before_status_task(self):

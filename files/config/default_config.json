@@ -15,5 +15,6 @@
   "enable_slimania": true,
   "enable_alarm": true,
   "enable_music": true,
+  "enable_nation": true,
   "max_messages_in_memory": 50
 }

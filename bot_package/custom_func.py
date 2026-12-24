@@ -7,8 +7,7 @@ from discord.errors import *
 from google import genai
 from google.genai import types
 from google.genai import errors
-from bot_package.data import AI_TOKEN, GIPHY_TOKEN, model, system, flamcoin_symbol, config_value_types, \
-    automatic_message
+from bot_package.data import AI_TOKEN, GIPHY_TOKEN, model, system, flamcoin_symbol, config_value_types, automatic_message
 import io
 import requests
 import re
@@ -18,6 +17,7 @@ from bs4 import BeautifulSoup
 import asyncio
 from simpleeval import simple_eval
 import base64
+from random import choices
 
 #------------------------------------------------------------FILE MANAGEMENT
 
@@ -57,9 +57,12 @@ def read_json(path: str):
     :param path: Path to da file
     :return:
     """
-    with open(path, "r", encoding="utf-8") as file:
-        data = json.loads(file.read())
-        return data
+    try:
+        with open(path, "r", encoding="utf-8") as file:
+            data = json.loads(file.read())
+            return data
+    except FileNotFoundError:
+        return {}
 
 #------------------------------------------------------------AI STUFF
 
@@ -82,10 +85,11 @@ async def ask_ai(prompt: str, user: str|None = None, guild: int|None = None, no_
     if not no_memory:
         if not dm:
             messages = get_messages(bot, guild, profile)
-            remembers = get_remembers(guild)[profile]
+            remembers = get_remembers(guild).get(profile)
             system_str = system
-            for remember in remembers:
-                system_str += " \n" + remembers[remember]
+            if remembers:
+                for remember in remembers:
+                    system_str += " \n" + remembers[remember]
             if guild_name:
                 system_str += " \n" + f"Le serveur dans lequel tu es s'appelle {guild_name}."
                 if guild_description:
@@ -136,91 +140,7 @@ async def ask_ai(prompt: str, user: str|None = None, guild: int|None = None, no_
         answer = response.text
         return answer
 
-#------------------------------------------------------------ECONOMY MANAGEMENT
-
-def add_item(guild_id: int, user_id: int, item: str):
-    """
-    Adds an item to a user
-    :param guild_id: Guild ID
-    :param user_id: User ID
-    :param item: Item ID to give
-    :return:
-    """
-    data = get_user_data(user_id, guild_id)
-    data["items"][item] = data["items"][item] + 1 if item in data["items"] else 1
-    set_user_data(user_id, guild_id, data)
-
 #------------------------------------------------------------CHECKS
-
-def check_has_data_file(user_id, guild_id):
-    """
-    Checks if each file in the user's files is there: if not, creates it
-    :param user_id: User ID
-    :param guild_id: Guild ID
-    :return:
-    """
-    if not str(guild_id) in os.listdir("files/user_info/"):
-        os.makedirs(f"files/user_info/{guild_id}")
-    try:
-        if not str(user_id) + ".json" in os.listdir(f"files/user_info/{guild_id}/"):
-            write_json(read_json("files/user_info/default.json"),
-                       f"files/user_info/{guild_id}/{user_id}.json")
-    except:
-        pass
-    try:
-        if not str(user_id) + ".json" in os.listdir(f"files/alarms/{guild_id}/"):
-            write_json({}, f"files/alarms/{guild_id}/{user_id}.json")
-    except:
-        pass
-    if not str(user_id) + ".json" in os.listdir(f"files/slimania_inventory/{guild_id}/"):
-        write_json({
-            "last_roll": 0,
-            "inventory": {}
-        },
-        f"files/slimania_inventory/{guild_id}/{user_id}.json")
-
-def check_guild_has_presence(guild_id):
-    """
-    Checks if each file in the guild's files is there: if not, creates it
-    :param guild_id: Guild ID
-    :return:
-    """
-    #config
-    if not str(guild_id) + ".json" in os.listdir(f"./files/config/"):
-        write_json(read_json(f"files/config/default_config.json"), f"files/config/{guild_id}.json")
-    # messages
-    if not str(guild_id)+".json" in os.listdir(f"./files/messages/"):
-        write_json({"messages": []}, f"files/messages/{guild_id}.json")
-    # profiles
-    if not str(guild_id)+".json" in os.listdir(f"./files/profiles/"):
-        write_json({}, f"files/profiles/{guild_id}.json")
-    # remembers
-    if not str(guild_id)+".json" in os.listdir(f"./files/remembers/"):
-        write_json({}, f"files/remembers/{guild_id}.json")
-    # user data
-    if not str(guild_id) in os.listdir("./files/user_info/"):
-        os.makedirs(f"./files/user_info/{guild_id}/", exist_ok=True)
-    # alarms
-    if not str(guild_id) in os.listdir(f"./files/alarms/"):
-        os.makedirs(f"./files/alarms/{guild_id}/", exist_ok=True)
-    # slimania inv
-    if not str(guild_id) in os.listdir(f"./files/slimania_inventory/"):
-        os.makedirs(f"./files/slimania_inventory/{guild_id}/", exist_ok=True)
-    # shop
-    if not str(guild_id) + ".json" in os.listdir(f"./files/shop/"):
-        write_json(read_json(f"files/shop/default.json"), f"files/shop/{guild_id}.json")
-    # counting
-    if not str(guild_id) + ".json" in os.listdir(f"./files/counting/"):
-        write_json(read_json(f"files/counting/default.json"), f"files/counting/{guild_id}.json")
-    # ai ignore
-    if not str(guild_id) + ".json" in os.listdir(f"./files/ai_ignore/"):
-        write_json({"channels": []}, f"files/ai_ignore/{guild_id}.json")
-    # quests
-    if not str(guild_id) + ".json" in os.listdir(f"./files/quests/"):
-        write_json({}, f"files/quests/{guild_id}.json")
-    # bets
-    if not str(guild_id) + ".json" in os.listdir(f"./files/bets/"):
-        write_json({}, f"files/bets/{guild_id}.json")
 
 def check_config(config):
     for expected_key in config_value_types:
@@ -239,7 +159,7 @@ async def check_level_up(bot, user, guild):
 
     # checks if the xp has reached the xp goal
     leveluped = False
-    xp_goal = user_data["level"]  ** 2 *2 +12  # xp goal formula
+    xp_goal = user_data["level"] ** 2 *2 +12  # xp goal formula
     levelup = user_data["xp"] >= xp_goal
     money_bonus = 0
     while levelup:  # level ups until the xp is less than the xp goal
@@ -290,52 +210,58 @@ def get_user_data(user_id, guild_id):
     for profile, wh in webhooks.items():
         if user_id in wh:
             user_id = profile
-    check_guild_has_presence(guild_id)
-    check_has_data_file(user_id, guild_id)
-    return read_json(f"files/user_info/{guild_id}/{user_id}.json")
+    if not str(guild_id) in os.listdir("./files/user_info/"):
+        os.makedirs(f"./files/user_info/{guild_id}/", exist_ok=True)
+    if not str(user_id) + ".json" in os.listdir(f"files/user_info/{guild_id}/"):
+        write_json(read_json("files/user_info/default.json"),
+                   f"files/user_info/{guild_id}/{user_id}.json")
+    user_data = read_json(f"files/user_info/{guild_id}/{user_id}.json")
+    default = read_json(f"files/user_info/default.json")
+    for key, default_value in default.items():
+        if not key in user_data:
+            user_data[key] = default_value
+    return user_data
 
 def set_user_data(user_id, guild_id, data):
     webhooks = get_known_webhooks(guild_id)
     for profile, wh in webhooks.items():
         if user_id in wh:
             user_id = profile
-    check_guild_has_presence(guild_id)
-    check_has_data_file(user_id, guild_id)
     write_json(data, f"files/user_info/{guild_id}/{user_id}.json")
 
 def get_config(guild_id):
-    check_guild_has_presence(guild_id)
+    if not str(guild_id) + ".json" in os.listdir(f"./files/config/"):
+        write_json(read_json(f"files/config/default_config.json"), f"files/config/{guild_id}.json")
     config = read_json(f"files/config/{guild_id}.json")
     return check_config(config)
 
 def set_config(guild_id, data):
-    check_guild_has_presence(guild_id)
     write_json(data, f"files/config/{guild_id}.json")
 
 def get_alarms(user_id, guild_id):
-    check_guild_has_presence(guild_id)
-    check_has_data_file(user_id, guild_id)
+    if not str(guild_id) in os.listdir(f"./files/alarms/"):
+        os.makedirs(f"./files/alarms/{guild_id}/", exist_ok=True)
+    if not str(user_id) + ".json" in os.listdir(f"files/alarms/{guild_id}/"):
+        write_json({}, f"files/alarms/{guild_id}/{user_id}.json")
     return read_json(f"files/alarms/{guild_id}/{user_id}.json")
 
 def set_alarms(user_id, guild_id, data):
-    check_guild_has_presence(guild_id)
-    check_has_data_file(user_id, guild_id)
     write_json(data, f"files/alarms/{guild_id}/{user_id}.json")
 
 def get_remembers(guild_id):
-    check_guild_has_presence(guild_id)
+    if not str(guild_id) + ".json" in os.listdir(f"./files/remembers/"):
+        write_json({}, f"files/remembers/{guild_id}.json")
     return read_json(f"files/remembers/{guild_id}.json")
 
 def set_remembers(guild_id, data):
-    check_guild_has_presence(guild_id)
     write_json(data, f"files/remembers/{guild_id}.json")
 
 def get_profiles(guild_id):
-    check_guild_has_presence(guild_id)
+    if not str(guild_id)+".json" in os.listdir(f"./files/profiles/"):
+        write_json({}, f"files/profiles/{guild_id}.json")
     return read_json(f"files/profiles/{guild_id}.json")
 
 def set_profiles(guild_id, data):
-    check_guild_has_presence(guild_id)
     write_json(data, f"files/profiles/{guild_id}.json")
 
 def get_slime_list():
@@ -345,13 +271,17 @@ def get_slime_per_rank():
     return read_json("files/slime_per_rank.json")
 
 def get_slimania_inventory(user_id, guild_id):
-    check_guild_has_presence(guild_id)
-    check_has_data_file(user_id, guild_id)
+    if not str(guild_id) in os.listdir(f"./files/slimania_inventory/"):
+        os.makedirs(f"./files/slimania_inventory/{guild_id}/", exist_ok=True)
+    if not str(user_id) + ".json" in os.listdir(f"files/slimania_inventory/{guild_id}/"):
+        write_json({
+            "last_roll": 0,
+            "inventory": {}
+        },
+            f"files/slimania_inventory/{guild_id}/{user_id}.json")
     return read_json(f"files/slimania_inventory/{guild_id}/{user_id}.json")
 
 def set_slimania_inventory(user_id, guild_id, data):
-    check_guild_has_presence(guild_id)
-    check_has_data_file(user_id, guild_id)
     write_json(data, f"files/slimania_inventory/{guild_id}/{user_id}.json")
 
 def get_username(user_id):
@@ -359,6 +289,8 @@ def get_username(user_id):
     return usernames.get(str(user_id))
 
 def get_messages(bot, guild_id, profile="BelloBot"):
+    if not str(guild_id)+".json" in os.listdir(f"./files/messages/"):
+        write_json({"messages": []}, f"files/messages/{guild_id}.json")
     messages = []
     msgs = read_json(f"files/messages/{guild_id}.json")
     for msg in msgs["messages"]:
@@ -422,44 +354,82 @@ def get_dm(bot, user_id: int):
     return messages
 
 def get_shop(guild_id):
-    check_guild_has_presence(guild_id)
-    return read_json(f"files/shop/{guild_id}.json")
+    if not str(guild_id) + ".json" in os.listdir(f"./files/shop/"):
+        write_json(read_json(f"files/shop/default.json"), f"files/shop/{guild_id}.json")
+    shop = read_json(f"files/shop/{guild_id}.json")
+    for item in shop.values():
+        if not "buyable" in item:
+            item["buyable"] = True
+        if not "usable" in item:
+            item["usable"] = True
+    return shop
 
 def set_shop(guild_id, data):
-    check_guild_has_presence(guild_id)
     write_json(data, f"files/shop/{guild_id}.json")
 
 def get_counting(guild_id):
-    check_guild_has_presence(guild_id)
+    if not str(guild_id) + ".json" in os.listdir(f"./files/counting/"):
+        write_json(read_json(f"files/counting/default.json"), f"files/counting/{guild_id}.json")
     return read_json(f"files/counting/{guild_id}.json")
 
 def set_counting(guild_id, data):
-    check_guild_has_presence(guild_id)
     write_json(data, f"files/counting/{guild_id}.json")
 
 def get_ai_ignore(guild_id):
-    check_guild_has_presence(guild_id)
+    if not str(guild_id) + ".json" in os.listdir(f"./files/ai_ignore/"):
+        write_json({"channels": []}, f"files/ai_ignore/{guild_id}.json")
     return read_json(f"files/ai_ignore/{guild_id}.json")
 
 def set_ai_ignore(guild_id, data):
-    check_guild_has_presence(guild_id)
     write_json(data, f"files/ai_ignore/{guild_id}.json")
 
 def get_quests(guild_id):
-    check_guild_has_presence(guild_id)
+    if not str(guild_id) + ".json" in os.listdir(f"./files/quests/"):
+        write_json({}, f"files/quests/{guild_id}.json")
     return read_json(f"files/quests/{guild_id}.json")
 
 def set_quests(guild_id, data):
-    check_guild_has_presence(guild_id)
     write_json(data, f"files/quests/{guild_id}.json")
 
 def get_bets(guild_id):
-    check_guild_has_presence(guild_id)
+    if not str(guild_id) + ".json" in os.listdir(f"./files/bets/"):
+        write_json({}, f"files/bets/{guild_id}.json")
     return read_json(f"files/bets/{guild_id}.json")
 
 def set_bets(guild_id, data):
-    check_guild_has_presence(guild_id)
     write_json(data, f"files/bets/{guild_id}.json")
+
+def get_craft(guild_id):
+    if not str(guild_id) + ".json" in os.listdir(f"./files/craft/"):
+        write_json({}, f"files/craft/{guild_id}.json")
+    return read_json(f"files/craft/{guild_id}.json")
+
+def set_craft(guild_id, data):
+    write_json(data, f"files/craft/{guild_id}.json")
+
+def get_gather(guild_id):
+    if not str(guild_id) + ".json" in os.listdir(f"./files/gather/"):
+        write_json({}, f"files/gather/{guild_id}.json")
+    return read_json(f"files/gather/{guild_id}.json")
+
+def set_gather(guild_id, data):
+    write_json(data, f"files/gather/{guild_id}.json")
+
+def get_nations(guild_id):
+    if not str(guild_id) + ".json" in os.listdir(f"./files/nation/"):
+        write_json({}, f"files/nation/{guild_id}.json")
+    return read_json(f"files/nation/{guild_id}.json")
+
+def set_nations(guild_id, data):
+    write_json(data, f"files/nation/{guild_id}.json")
+
+def get_nation(nation_id, guild_id):
+    return get_nations(guild_id).get(nation_id)
+
+def set_nation(nation_id, guild_id, data):
+    nations = get_nations(guild_id)
+    nations[nation_id] = data
+    set_nations(guild_id, nations)
 
 #------------------------------------------------------------MISC
 
@@ -662,6 +632,28 @@ async def get_active_profiles(bot, message: discord.Message) -> list[str]:
                     active_profiles.append(name)
 
     return active_profiles
+
+def parse_duration(duration: str) -> datetime:
+    match = re.fullmatch(r"(\d+)(s|min|h|d|w)", duration.lower())
+    if match is None:
+        raise ValueError("Durée invalide")
+
+    amount = int(match.group(1))
+    unit = match.group(2)
+
+    now = datetime.now(UTC)
+
+    if unit == "s":
+        return now + timedelta(seconds=amount)
+    elif unit == "min":
+        return now + timedelta(minutes=amount)
+    elif unit == "h":
+        return now + timedelta(hours=amount)
+    elif unit == "d":
+        return now + timedelta(days=amount)
+    elif unit == "w":
+        return now + timedelta(weeks=amount)
+    return now
 
 #------------------------------------------------------------ON MESSAGE PROCESS
 
@@ -1046,7 +1038,6 @@ async def quests_process(bot, message: discord.Message):
                             await message.delete()
                             await reply.delete()
 
-
 #------------------------------------------------------------ON MESSAGE EDIT PROCESS
 
 async def edit_counting_process(bot, before: discord.Message, after: discord.Message):
@@ -1176,6 +1167,13 @@ async def on_message_delete(bot, message: discord.Message):
 
 #------------------------------------------------------------CHECK LOOP
 
+async def check_loop(bot):
+    await check_alarm(bot)
+    await check_effect_expiration(bot)
+    await check_crafts(bot)
+    await check_gather(bot)
+    await check_nation_automation(bot)
+
 async def check_alarm(bot):
     """
     Checks if any alarm is set to now
@@ -1226,21 +1224,19 @@ async def check_alarm(bot):
 
 async def check_effect_expiration(bot):
     """
-    For every effect of every user, checks if the effect is out dated, if so, remove it and the potential role
+    For every effect of every user, checks if the effect is outdated, if so, remove it and the potential role
     :param bot:
     :return:
     """
     for guild in bot.guilds:
-
         config = get_config(guild.id)
-        if not config["enable_xp"]:
-            continue
-
         if not config["enable_shop"]:
             continue
-
-        for user in guild.members:
-            user_data = get_user_data(user.id, guild.id)
+        for user_id in os.listdir(f"files/user_info/{guild.id}/"):
+            if user_id in [".gitignore", "default.json"]:
+                continue
+            user_id = user_id.removesuffix(".json")
+            user_data = get_user_data(user_id, guild.id)
             shop = get_shop(guild.id)
             effects = user_data["temp_effects"].copy()
             for effect in effects:
@@ -1261,15 +1257,267 @@ async def check_effect_expiration(bot):
 
                     role_id = shop[effect]["use"]["role"]
                     role = await guild.fetch_role(role_id)
+                    user = await guild.fetch_user(user_id)
                     if role in user.roles:
                         await user.remove_roles(role)
 
                     set_user_data(user.id, guild.id, user_data)
 
                     embed = discord.Embed(color=discord.Color.red(), title="Expiration d'un effet", description=f"Désolé {user.mention}, mais vous n'avez plus l'effet {shop[effect]["name"]}. Je vous retire le rôle {role.mention}...")
-                    config = get_config(guild.id)
                     if config["xp_channel"]:
                         channel = await guild.fetch_channel(config["xp_channel"])
                     else:
                         channel = guild.text_channels[0]
                     await channel.send(f"{automatic_message}{user.mention}", embed=embed)
+
+async def check_crafts(bot):
+    """
+    For every user in every server, checks if any crafting process as finished
+    :param bot:
+    :return:
+    """
+    for guild in bot.guilds:
+        config = get_config(guild.id)
+        if not config["enable_shop"]:
+            continue
+        for user_id in os.listdir(f"files/user_info/{guild.id}/"):
+            if user_id in [".gitignore", "default.json"]:
+                continue
+            user_id = user_id.removesuffix(".json")
+            user_data = get_user_data(user_id, guild.id)
+            for recipe_id, finished in user_data["crafting"].copy().items():
+                finished = datetime.fromisoformat(finished)
+                now = datetime.now(UTC)
+                if finished <= now:
+                    del user_data["crafting"][recipe_id]
+                    craft = get_craft(guild.id)
+                    shop = get_shop(guild.id)
+                    embed = discord.Embed(color=discord.Color.purple(), title="Finition d'un bricolage", description=f"<@{user_id}>, ta fabrication est finie. Tu reçois : ")
+                    for item_id, amount in craft[recipe_id]["output"].items():
+                        if item_id in user_data["items"]:
+                            user_data["items"][item_id] += amount
+                        else:
+                            user_data["items"][item_id] = amount
+                        item = shop[item_id]
+                        embed.description += f"\n- **{item["emoji"]} {item["name"]}** x **{amount}**"
+                    set_user_data(user_id, guild.id, user_data)
+                    if config["xp_channel"]:
+                        channel = await guild.fetch_channel(config["xp_channel"])
+                    else:
+                        channel = guild.text_channels[0]
+                    await channel.send(f"{automatic_message}<@{user_id}>", embed=embed)
+
+async def check_gather(bot):
+    for guild in bot.guilds:
+        config = get_config(guild.id)
+        if not config["enable_shop"]:
+            continue
+        for user_id in os.listdir(f"files/user_info/{guild.id}/"):
+            if user_id in [".gitignore", "default.json"]:
+                continue
+            user_id = user_id.removesuffix(".json")
+            user_data = get_user_data(user_id, guild.id)
+            if user_data["gathering"]:
+                print(user_id)
+                finished_gathering = datetime.fromisoformat(user_data["finished_gathering"])
+                now = datetime.now(UTC)
+                if finished_gathering < now:
+                    gather = get_gather(guild.id)
+                    place_id = user_data["gathering"]
+                    ressources = list(gather[place_id]["ressources"].keys())
+                    weight = list(gather[place_id]["ressources"].values())
+                    item_id = choices(ressources, weights=weight)[0]
+                    if not item_id in user_data["items"]:
+                        user_data["items"][item_id] = 1
+                    else:
+                        user_data["items"][item_id] += 1
+                    shop = get_shop(guild.id)
+                    item = shop[item_id]
+                    embed = discord.Embed(color=discord.Color.orange(), title="Finition d'une récolte", description=f"<@{user_id}>, votre récolte dans **{gather[place_id]['name']}** vous rapporte 1 **{item["emoji"]} {item["name"]}**.")
+                    user_data["gathering"] = None
+                    user_data["finished_gathering"] = None
+                    set_user_data(user_id, guild.id, user_data)
+                    if config["xp_channel"]:
+                        channel = await guild.fetch_channel(config["xp_channel"])
+                    else:
+                        channel = guild.text_channels[0]
+                    await channel.send(f"{automatic_message}<@{user_id}>", embed=embed)
+
+async def check_nation_automation(bot):
+    for guild in bot.guilds:
+        config = get_config(guild.id)
+        if not config["enable_nation"]:
+            continue
+
+        nations = get_nations(guild.id)
+        for nation_id, nation in nations.items():
+            for location_id, location in nation["automation"]["farm"].items():
+                if not location:
+                    continue
+
+                if location["state"] == "working":
+                    gathering = datetime.fromisoformat(location["gathering"])
+                    now = datetime.now(UTC)
+                    if now > gathering:
+                        gather = get_gather(guild.id)
+                        place_id = location["place"]
+
+                        warehouse_upgrade = nation["upgrades"]["warehouse"]
+                        max_items = warehouse_upgrade * 30 if warehouse_upgrade != 5 else 99999999999
+                        items_count = 0
+                        for item_id, amount in nation["items"].items():
+                            items_count += amount
+                        items_count += 1
+
+                        if items_count <= max_items:
+                            ressources = list(gather[place_id]["ressources"].keys())
+                            weight = list(gather[place_id]["ressources"].values())
+                            item_id = choices(ressources, weights=weight)[0]
+                            if not item_id in nation["items"]:
+                                nation["items"][item_id] = 1
+                            else:
+                                nation["items"][item_id] += 1
+
+                            location["state"] = "ready"
+                            set_nation(nation_id, guild.id, nation)
+
+                        else:
+                            location["state"] = "ready"
+                            set_nation(nation_id, guild.id, nation)
+
+                if location["state"] == "ready":
+                    gather = get_gather(guild.id)
+                    if not location["place"]:
+                        continue
+                    place_id = location["place"]
+                    place = gather[place_id]
+                    warehouse_upgrade = nation["upgrades"]["warehouse"]
+                    max_items = warehouse_upgrade * 30 if warehouse_upgrade != 5 else 99999999999
+                    items_count = 0
+                    for item_id, amount in nation["items"].items():
+                        items_count += amount
+                    items_count += 1
+                    if items_count <= max_items:
+                        shop = get_shop(guild.id)
+                        automata_id = location["automata"]
+                        automata = shop[automata_id]
+                        gathering = datetime.isoformat(
+                            (parse_duration(place["duration"]) - datetime.now(UTC)) / automata["use"]["efficiency"] + datetime.now(UTC))
+
+                        location["gathering"] = gathering
+                        location["state"] = "working"
+
+                        set_nation(nation_id, guild.id, nation)
+
+            for location_id, location in nation["automation"]["factory"].items():
+                if not location:
+                    continue
+
+                if location["state"] == "working":
+                    crafting = datetime.fromisoformat(location["crafting"])
+                    now = datetime.now(UTC)
+                    if now > crafting:
+                        craft = get_craft(guild.id)
+                        recipe_id = location["craft"]
+                        recipe = craft[recipe_id]
+                        can_craft = True
+                        for item_id, amount in recipe["input"].items():
+                            if item_id in nation["items"]:
+                                if nation["items"][item_id] >= amount:
+                                    continue
+                            can_craft = False
+                            break
+
+                        if not can_craft:
+                            location["state"] = "ready"
+                            set_nation(nation_id, guild.id, nation)
+                            continue
+
+                        warehouse_upgrade = nation["upgrades"]["warehouse"]
+                        max_items = warehouse_upgrade * 30 if warehouse_upgrade != 5 else 99999999999
+                        items_count = 0
+                        for item_id, amount in nation["items"].items():
+                            items_count += amount
+                        for amount in recipe["input"].values():
+                            items_count -= amount
+                        for amount in recipe["output"].values():
+                            items_count += amount
+
+                        if items_count <= max_items:
+                            for item_id, amount in recipe["input"].items():
+                                nation["items"][item_id] -= amount
+                                if nation["items"][item_id] <= 0:
+                                    del nation["items"][item_id]
+                            for item_id, amount in recipe["output"].items():
+                                if not item_id in nation["items"]:
+                                    nation["items"][item_id] = amount
+                                else:
+                                    nation["items"][item_id] += amount
+
+                            location["state"] = "ready"
+                            set_nation(nation_id, guild.id, nation)
+                        else:
+                            location["state"] = "ready"
+                            set_nation(nation_id, guild.id, nation)
+
+                if location["state"] == "ready":
+                    if not location["craft"]:
+                        continue
+
+                    craft = get_craft(guild.id)
+                    recipe_id = location["craft"]
+                    recipe = craft[recipe_id]
+                    can_craft = True
+                    for item_id, amount in recipe["input"].items():
+                        if item_id in nation["items"]:
+                            if nation["items"][item_id] >= amount:
+                                continue
+                        can_craft = False
+                        break
+                    if can_craft:
+                        warehouse_upgrade = nation["upgrades"]["warehouse"]
+                        max_items = warehouse_upgrade * 30 if warehouse_upgrade != 5 else 99999999999
+                        items_count = 0
+                        for item_id, amount in nation["items"].items():
+                            items_count += amount
+                        for amount in recipe["input"].values():
+                            items_count -= amount
+                        for amount in recipe["output"].values():
+                            items_count += amount
+                        if items_count <= max_items:
+                            shop = get_shop(guild.id)
+                            automata_id = location["automata"]
+                            automata = shop[automata_id]
+                            crafting = datetime.isoformat((parse_duration(recipe["duration"]) - datetime.now(UTC)) / automata["use"]["efficiency"] + datetime.now(UTC))
+
+                            location["crafting"] = crafting
+                            location["state"] = "working"
+
+                            set_nation(nation_id, guild.id, nation)
+
+            for location_id, location in nation["automation"]["online_shop"].items():
+                if not location:
+                    continue
+
+                if location["state"] == "ready":
+                    if not location["item"]:
+                        continue
+
+                    item_id = location["item"]
+                    if item_id in nation["items"]:
+                        amount = nation["items"][item_id]
+                        shop = get_shop(guild.id)
+                        sell_price = shop[item_id]["sell_price"]
+                        efficiency = shop[location["automata"]]["use"]["efficiency"]
+                        sell_price *= efficiency
+
+                        bank_upgrade = nation["upgrades"]["bank"]
+                        max_money = bank_upgrade * 2000 if bank_upgrade != 5 else 99999999999
+                        for i in range(amount):
+                            if sell_price + nation["money"] <= max_money:
+                                nation["money"] += sell_price
+                                nation["items"][item_id] -= 1
+                                if nation["items"][item_id] == 0:
+                                    del nation["items"][item_id]
+
+                                set_nation(nation_id, guild.id, nation)

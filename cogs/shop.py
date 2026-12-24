@@ -1,59 +1,579 @@
 import discord
-from discord.app_commands import Choice, guild_only
+import os
+from discord._types import ClientT
+from discord.app_commands import guild_only
 from discord.ext import commands
 import bot_package.custom_func as Cf
-from discord import app_commands
+from discord import app_commands, Interaction
 from bot_package.data import flamcoin_symbol, automatic_message
 import re
 from datetime import datetime, timedelta, UTC
+from random import randint
 
 class ShopSelect(discord.ui.Select):
-    def __init__(self, guild_id):
-        options = []
-        self.guild_id = guild_id
-        shop = Cf.get_shop(self.guild_id)
-        for item in shop:
-            options.append(discord.SelectOption(
-                label=shop[item]["name"],
-                value=item,
-                emoji=shop[item]["emoji"],
-                description=shop[item]["description"] + " - " + str(shop[item]["price"]) + flamcoin_symbol,
-            ))
+    def __init__(self, items, page=0, action="buy"):
+        self.items = items
+        self.page = page
+        self.action = action
+
+        start = page * 25
+        page_items = items[start:start + 25]
+
+        options = [
+            discord.SelectOption(
+                label=item["name"][:100],
+                value=str(item_id),
+                description=item["description"][:95]+" | "+(str(item["price"]) if action!="sell" else str(item["sell_price"]))+flamcoin_symbol or None,
+                emoji=item["emoji"] or None
+            )
+            for item_id, item in page_items
+        ]
 
         super().__init__(
-            placeholder="Choisis un objet à acheter...",
+            placeholder="Choisis un objet...",
             options=options
         )
 
     async def callback(self, interaction: discord.Interaction):
-        item = self.values[0]
-        id = item
-        item = Cf.get_shop(self.guild_id)[item]
-        price = item["price"]
-        user = interaction.user
-        user_data = Cf.get_user_data(user.id, self.guild_id)
-        wallet = user_data["money"]
-        if wallet > price:
-            user_data["money"] -= price
-            Cf.set_user_data(user.id, self.guild_id, user_data)
-            Cf.add_item(interaction.guild.id, user.id, id)
-            embed = discord.Embed(color=discord.Color.blue(), title="Merci pour votre achat !", description="Revenez plus tard ! Utilisez votre nouvel objet avec /use !")
-            await interaction.response.send_message(embed=embed, ephemeral=True)
-        else:
-            embed = discord.Embed(color=discord.Color.red(), title="Vous n'avez pas assez d'argent pour acheter ça",
-                          description=f"Cet objet coûte {price}{flamcoin_symbol} mais vous n'en avez que {wallet}.")
-            await interaction.response.send_message(embed=embed, ephemeral=True)
+        if self.action=="buy":
+            item = self.values[0]
+            id = item
+            item = Cf.get_shop(interaction.guild_id)[item]
+            price = item["price"]
+            user = interaction.user
+            user_data = Cf.get_user_data(user.id, interaction.guild_id)
+            wallet = user_data["money"]
+            if wallet > price:
+                user_data["money"] -= price
+                if not id in user_data["items"]:
+                    user_data["items"][id] = 1
+                else:
+                    user_data["items"][id] += 1
+                Cf.set_user_data(user.id, interaction.guild_id, user_data)
+                embed = discord.Embed(color=discord.Color.blue(), title="Merci pour votre achat !",
+                                      description="Revenez plus tard ! Utilisez votre nouvel objet avec /inventory !")
+                await interaction.response.send_message(embed=embed, ephemeral=True)
+            else:
+                embed = discord.Embed(color=discord.Color.red(), title="Vous n'avez pas assez d'argent pour acheter ça",
+                                      description=f"Cet objet coûte {price}{flamcoin_symbol} mais vous n'en avez que {wallet}.")
+                await interaction.response.send_message(embed=embed, ephemeral=True)
+                buyable_items = [
+                    (item_id, item)
+                    for item_id, item in Cf.get_shop(interaction.guild_id).items()
+                    if item["buyable"]
+                ]
+                await interaction.edit_original_response(view=ShopPurchaseView(buyable_items))
+        elif self.action=="delete":
+            item = self.values[0]
+            shop = Cf.get_shop(interaction.guild_id)
+            del shop[item]
+            Cf.set_shop(interaction.guild_id, shop)
 
-class ShopView(discord.ui.View):
-    def __init__(self, guild_id):
+            craft = Cf.get_craft(interaction.guild.id)
+            for recipe_id, recipe in craft.items():
+                if item in recipe["input"] or item in recipe["output"]:
+                    del craft[recipe_id]
+            Cf.set_craft(interaction.guild.id, craft)
+
+            gather = Cf.get_gather(interaction.guild.id)
+            for place_id, place in gather.items():
+                if item in place["ressources"]:
+                    del place["ressources"][item]
+                    if not place["ressources"]:
+                        del gather[place_id]
+            Cf.set_gather(interaction.guild.id, gather)
+
+            for user_id in os.listdir(f"files/user_info/{interaction.guild_id}/"):
+                user_id = user_id.removesuffix(".json")
+                user_data = Cf.get_user_data(user_id, interaction.guild_id)
+                if item in user_data["items"]:
+                    del user_data["items"][item]
+                for recipe_id in user_data["unlocked_recipes"]:
+                    if not recipe_id in craft:
+                        user_data["unlocked_recipes"].remove(recipe_id)
+                for recipe_id  in user_data["crafting"]:
+                    if not recipe_id in craft:
+                        del user_data["crafting"][recipe_id]
+                for place_id  in user_data["gathering"]:
+                    if not place_id in gather:
+                        del user_data["gathering"][place_id]
+                Cf.set_user_data(user_id, interaction.guild_id, user_data)
+
+            nations = Cf.get_nations(interaction.guild_id)
+            for nation_id, nation in nations.items():
+                if item in nation["items"]:
+                    del nation["items"][item]
+                for location_id, location in nation["automation"]["factory"]:
+                    if not location["craft"] in craft:
+                        location["craft"] = None
+                        if location["state"] == "working":
+                            location["state"] = "ready"
+                            location["crafting"] = None
+                for location_id, location in nation["automation"]["farm"]:
+                    if not location["place"] in gather:
+                        location["place"] = None
+                        if location["state"] == "working":
+                            location["state"] = "ready"
+                            location["gathering"] = None
+                for location_id, location in nation["automation"]["online_shop"]:
+                    if location["item"] == item:
+                        location["item"] = None
+            Cf.set_nations(interaction.guild.id, nations)
+
+            await interaction.response.send_message(f"L'item a bien été supprimé", ephemeral=True)
+        elif self.action=="sell":
+            item_id = self.values[0]
+            shop = Cf.get_shop(interaction.guild.id)
+            item = shop[item_id]
+            sell_price = item["sell_price"]
+            user_data = Cf.get_user_data(interaction.user.id, interaction.guild_id)
+            if not item_id in user_data["items"]:
+                await interaction.response.send_message("Vous n'avez plus cet objet", ephemeral=True)
+                return
+            user_data["money"] += sell_price
+            user_data["items"][item_id] -= 1
+            if user_data["items"][item_id] == 0:
+                del user_data["items"][item_id]
+            Cf.set_user_data(interaction.user.id, interaction.guild.id, user_data)
+            embed = discord.Embed(color=discord.Color.blue(), title="Merci pour votre vente !", description=f"Vous avez bien vendu votre **{item["emoji"]} {item["name"]}** pour **{sell_price}{flamcoin_symbol}** !")
+            await interaction.response.send_message(embed=embed, ephemeral=True)
+            user_data = Cf.get_user_data(interaction.user.id, interaction.guild_id)
+            shop = Cf.get_shop(interaction.guild_id)
+            allow = False
+            for item_id in user_data["items"]:
+                item = shop[item_id]
+                if item["sellable"]:
+                    allow = True
+                    break
+            if not allow:
+                await interaction.edit_original_response(embed=discord.Embed(color=discord.Color.red(), description="Vous n'avez rien à vendre"),view=None)
+                return
+
+            items = [(item_id, item) for item_id, item in shop.items() if
+                     item["sellable"] and item_id in user_data["items"]]
+            view = ShopPurchaseView(items, "sell")
+            await interaction.edit_original_response(view=view)
+
+class ShopPurchaseView(discord.ui.View):
+    def __init__(self, items, action="buy"):
+        super().__init__(timeout=180)
+        self.action = action
+        self.items = items
+        self.page = 0
+        self.max_pages = max(1, (len(items) + 24) // 25)
+
+        self.select = ShopSelect(items, self.page, self.action)
+        self.add_item(self.select)
+
+        self.update_buttons()
+
+    def update_buttons(self):
+        self.previous.disabled = self.page == 0
+        self.next.disabled = self.page >= self.max_pages - 1
+
+    async def change_page(self, interaction, page):
+        self.page = page
+
+        self.remove_item(self.select)
+        self.select = ShopSelect(self.items, self.page, self.action)
+        self.add_item(self.select)
+
+        self.update_buttons()
+
+        await interaction.response.edit_message(view=self)
+
+    @discord.ui.button(label="Précédent", style=discord.ButtonStyle.secondary)
+    async def previous(self, interaction, button):
+        await self.change_page(interaction, self.page - 1)
+
+    @discord.ui.button(label="Suivant", style=discord.ButtonStyle.secondary)
+    async def next(self, interaction, button):
+        await self.change_page(interaction, self.page + 1)
+
+class ItemsView(discord.ui.View):
+    def __init__(self, ctx, shop):
+        super().__init__(timeout=180)
+        self.ctx = ctx
+        self.shop = list(shop.items())
+        self.page = 0
+        self.max_pages = max(1, (len(self.shop) + 4) // 5)
+
+        self.update_buttons()
+
+    def update_buttons(self):
+        self.previous.disabled = self.page == 0
+        self.next.disabled = self.page >= self.max_pages - 1
+
+    def create_embed(self):
+        embed = discord.Embed(
+            color=discord.Color.green(),
+            title="Objets achetables au shop"
+        )
+
+        start = self.page * 5
+        end = start + 5
+
+        for item_id, item in self.shop[start:end]:
+            embed.description = (embed.description or "") + (
+                f"\n- Objet {item_id} : **{item['emoji']} {item['name']}**\n"
+                f"> *{item['description']}*\n"
+            )
+
+            if item["buyable"]:
+                embed.description += (
+                    f"> Prix : {item['price']}{flamcoin_symbol}\n"
+                )
+
+            if item["sellable"]:
+                embed.description += (
+                    f"> Prix de vente : {item["sell_price"]}{flamcoin_symbol}\n"
+                )
+
+            if item["usable"]:
+                use = item["use"]
+
+                embed.description += (
+                    f"> Utilisation :\n"
+                    f"> Type : {use['type']}\n"
+                    f"> Description : {use['description']}\n"
+                )
+
+                if use.get("role"):
+                    role = self.ctx.guild.get_role(int(use["role"]))
+                    role_name = role.mention if role else use["role"]
+                    embed.description += f"> Rôle : {role_name}\n"
+
+                if use.get("time"):
+                    embed.description += f"> Temps : {use['time']}\n"
+
+                if use.get("amount"):
+                    embed.description += f"> Nombre : {use['amount']}\n"
+
+                if use.get("mult"):
+                    embed.description += f"> Multiplicateur : {use['mult']}\n"
+
+        embed.set_footer(
+            text=f"Page {self.page + 1}/{self.max_pages} • {len(self.shop)} objets"
+        )
+
+        return embed
+
+    @discord.ui.button(label="Précédent", style=discord.ButtonStyle.secondary)
+    async def previous(self, interaction: discord.Interaction, button: discord.ui.Button):
+        self.page -= 1
+        self.update_buttons()
+
+        await interaction.response.edit_message(
+            embed=self.create_embed(),
+            view=self
+        )
+
+    @discord.ui.button(label="Suivant", style=discord.ButtonStyle.secondary)
+    async def next(self, interaction: discord.Interaction, button: discord.ui.Button):
+        self.page += 1
+        self.update_buttons()
+
+        await interaction.response.edit_message(
+            embed=self.create_embed(),
+            view=self
+        )
+
+class ItemCreation1(discord.ui.Modal, title="Création d'un objet"):
+    def __init__(self):
         super().__init__()
-        self.add_item(ShopSelect(guild_id))
+        placeholder = randint(0, 4)
+        self.name = discord.ui.TextInput(placeholder=["Vodka","Raspberry Pi","Orange","Saumon","Rôle couleur caca"][placeholder])
+        self.emoji = discord.ui.TextInput(placeholder=["🍺","🔋","🍊","🐟","💩"][placeholder])
+        self.description = discord.ui.TextInput(placeholder=["De la bonne vodka communiste","Attention à ne pas le faire crâmer","orange","saumon saumon","Un rôle pour avoir une couleur ma foa tré belle sur son pseudo"][placeholder], style=discord.TextStyle.paragraph)
+        self.buyable = discord.ui.Checkbox()
+        self.usable = discord.ui.Checkbox()
+        self.add_item(discord.ui.Label(
+            text="Nom",
+            component=self.name
+        ))
+        self.add_item(discord.ui.Label(
+            text="Emoji",
+            component=self.emoji
+        ))
+        self.add_item(discord.ui.Label(
+            text="Description",
+            component=self.description
+        ))
+        self.add_item(discord.ui.Label(
+            text="Buyable",
+            component=self.buyable
+        ))
+        self.add_item(discord.ui.Label(
+            text="Usable",
+            component=self.usable
+        ))
 
-async def use_autocomplete(interaction: discord.Interaction, current: str):
-    shop = Cf.get_shop(interaction.guild_id)
-    return [
-        app_commands.Choice(name=shop[item]["name"], value=item) for item in shop
-    ]
+    async def on_submit(self, interaction: Interaction[ClientT], /) -> None:
+        item = {
+            "name": self.name.value,
+            "description": self.description.value,
+            "emoji": self.emoji.value,
+            "buyable": self.buyable.value,
+            "price": None,
+            "usable": self.usable.value,
+            "use": {
+                "type": None,
+                "description": None,
+            }
+        }
+        await interaction.response.send_message(
+            "Informations générales enregistrées.",
+            view=ContinueView(lambda: ItemCreation2(item)),
+            ephemeral=True
+        )
+        return
+
+class ItemCreation2(discord.ui.Modal, title="Création d'un objet"):
+    def __init__(self, item):
+        super().__init__()
+        self.item = item
+        self.sellable = discord.ui.Checkbox()
+        self.add_item(discord.ui.Label(
+            text="Vendable",
+            component=self.sellable
+        ))
+        if self.item["buyable"]:
+            self.price = discord.ui.TextInput(placeholder="500...")
+            self.add_item(discord.ui.Label(
+                text="Prix",
+                component=self.price
+            ))
+        if self.item["usable"]:
+            self.type = discord.ui.Select(options=[
+                discord.SelectOption(label="Ajouter un rôle", value="add_role"),
+                discord.SelectOption(label="Multiplier l'XP", value="mult_xp"),
+                discord.SelectOption(label="Multiplier l'argent", value="mult_money"),
+                discord.SelectOption(label="Ajouter de l'XP", value="add_xp"),
+                discord.SelectOption(label="Créer une nation", value="create_nation"),
+                discord.SelectOption(label="Améliorer une nation", value="upgrade_nation"),
+                discord.SelectOption(label="Automatisation (dans une nation)", value="automate"),
+                discord.SelectOption(label="Rien (seulement un texte)", value="none")
+            ])
+            self.add_item(discord.ui.Label(
+                text="Utilisation de l'objet",
+                component=self.type
+            ))
+
+    async def on_submit(self, interaction: Interaction[ClientT], /) -> None:
+        if self.item["buyable"]:
+            try:
+                self.item["price"] = int(self.price.value)
+            except ValueError:
+                await interaction.response.send_message(
+                    "Prix invalide",
+                    view=ContinueView(
+                        lambda: ItemCreation2(self.item)
+                    ),
+                    ephemeral=True
+                )
+                return
+        self.item["sellable"] = self.sellable.value
+        if self.item["usable"]:
+            self.item["use"]["type"] = self.type.values[0]
+            await interaction.response.send_message(
+                "Informations complémentaires enregistrées.",
+                view=ContinueView(
+                    lambda: ItemCreation3(self.item, interaction)
+                ),
+                ephemeral=True
+            )
+            return
+        if self.item["sellable"]:
+            await interaction.response.send_message(
+                "Informations complémentaires enregistrées.",
+                view=ContinueView(
+                    lambda: ItemCreation3(self.item, interaction)
+                ),
+                ephemeral=True
+            )
+            return
+        add_item(self.item, interaction.guild.id)
+        await interaction.response.send_message(
+            "Objet créé !",
+            ephemeral=True
+        )
+
+class ItemCreation3(discord.ui.Modal, title="Création d'un objet"):
+    def __init__(self, item, interaction: discord.Interaction[ClientT]):
+        super().__init__()
+        self.item = item
+        if self.item["sellable"]:
+            self.sell_price = discord.ui.TextInput(placeholder="500...")
+            self.add_item(discord.ui.Label(
+                text="Prix de vente",
+                component=self.sell_price
+            ))
+        if self.item["usable"]:
+            self.use_description = discord.ui.TextInput(placeholder="Vous avez bien...", style=discord.TextStyle.paragraph)
+            self.add_item(discord.ui.Label(
+                text="Description lors de l'utilisation",
+                component=self.use_description
+            ))
+            if self.item["use"]["type"] == "add_xp":
+                self.amount = discord.ui.TextInput(placeholder="100...")
+                self.add_item(discord.ui.Label(
+                    text="Nombre d'XP",
+                    component=self.amount
+                ))
+            if self.item["use"]["type"] in ["add_role", "mult_xp", "mult_money"]:
+                options = []
+                for role in interaction.guild.roles:
+                    options.append(discord.SelectOption(label=role.name, value=str(role.id)))
+                if not options:
+                    self.stop()
+                self.role = discord.ui.Select(options=options)
+                self.add_item(discord.ui.Label(
+                    text="Rôle",
+                    component=self.role,
+                ))
+                self.time = discord.ui.TextInput(placeholder="10h")
+                self.add_item(discord.ui.Label(
+                    text="Temps",
+                    description="Format : temps + min|h|d|w pour les minutes|heures|jours|semaines",
+                    component=self.time
+                ))
+            if self.item["use"]["type"] in ["mult_xp", "mult_money"]:
+                self.mult = discord.ui.TextInput(placeholder="2")
+                self.add_item(discord.ui.Label(
+                    text="Multiplicateur",
+                    component=self.mult
+                ))
+            if self.item["use"]["type"] == "upgrade_nation":
+                self.upgrade_type = discord.ui.Select(options=[
+                    discord.SelectOption(label="Banque", value="bank", description="Permet de stocker de l'argent"),
+                    discord.SelectOption(label="Entrepôt", value="warehouse",
+                                         description="Permet de ctoker des objets"),
+                    discord.SelectOption(label="Usine", value="factory",
+                                         description="Permet d'automatiser la fabrication"),
+                    discord.SelectOption(label="Ferme", value="farm", description="Permet d'automatiser la récolte"),
+                    discord.SelectOption(label="Boutique en ligne", value="online_shop",
+                                         description="Permet d'automatiser la vente")
+                ])
+                self.add_item(discord.ui.Label(
+                    text="Type d'amélioration de nation",
+                    component=self.upgrade_type
+                ))
+            if self.item["use"]["type"] == "automate":
+                self.automate_type = discord.ui.Select(options=[
+                    discord.SelectOption(label="Usine", value="factory",
+                                         description="Permet d'automatiser la fabrication"),
+                    discord.SelectOption(label="Ferme", value="farm", description="Permet d'automatiser la récolte"),
+                    discord.SelectOption(label="Boutique en ligne", value="online_shop",
+                                         description="Permet d'automatiser la vente")
+                ])
+                self.add_item(discord.ui.Label(
+                    text="Type d'automatisation",
+                    component=self.automate_type
+                ))
+                self.efficiency = discord.ui.TextInput(placeholder="1")
+                self.add_item(discord.ui.Label(
+                    text="Efficacité",
+                    description="Influe sur le temps de fabrication/récolte ou le prix de vente (multiplicateur)",
+                    component=self.efficiency
+                ))
+
+
+
+    async def on_submit(self, interaction: Interaction[ClientT], /) -> None:
+        if self.item["sellable"]:
+            try:
+                self.item["sell_price"] = int(self.sell_price.value)
+            except ValueError:
+                await interaction.response.send_message(
+                    "Prix de vente invalide",
+                    view=ContinueView(
+                        lambda: ItemCreation3(self.item, interaction)
+                    ),
+                    ephemeral=True
+                )
+                return
+        if self.item["usable"]:
+            self.item["use"]["description"] = self.use_description.value
+            if self.item["use"]["type"] == "add_xp":
+                try:
+                    self.item["use"]["amount"] = int(self.amount.value)
+                except ValueError:
+                    await interaction.response.send_message(
+                        "Informations complémentaires enregistrées.",
+                        view=ContinueView(
+                            lambda: ItemCreation3(self.item, interaction)
+                        ),
+                        ephemeral=True
+                    )
+                    return
+            if self.item["use"]["type"] in ["add_role","mult_xp","mult_money"]:
+                self.item["use"]["role"] = self.role.values[0]
+                try:
+                    test = parse_duration(self.time.value)
+                except ValueError:
+                    await interaction.response.send_message(
+                        "Durée invalide",
+                        view=ContinueView(
+                            lambda: ItemCreation3(self.item, interaction)
+                        ),
+                        ephemeral=True
+                    )
+                    return
+                self.item["use"]["time"] = self.time.value
+            if self.item["use"]["type"] in ["mult_xp","mult_money"]:
+                try:
+                    self.item["use"]["mult"] = int(self.mult.value)
+                except ValueError:
+                    await interaction.response.send_message(
+                        "Multiplicateur invalide",
+                        view=ContinueView(lambda: ItemCreation3(self.item, interaction)),
+                        ephemeral=True
+                    )
+                    return
+            if self.item["use"]["type"] == "upgrade_nation":
+                self.item["use"]["upgrade_type"] = self.upgrade_type.values[0]
+            if self.item["use"]["type"] == "automate":
+                self.item["use"]["automation_type"] = self.automate_type.values[0]
+                try:
+                    if int(self.efficiency.value) == 0:
+                        await interaction.response.send_message("L'efficacité ne peut pas être 0", ephemeral=True, view=ContinueView(lambda: ItemCreation3(self.item, interaction)))
+                    self.item["use"]["efficiency"] = int(self.efficiency.value)
+                except ValueError:
+                    await interaction.response.send_message(
+                        "L'efficacité n'est pas valide",
+                        view=ContinueView(lambda: ItemCreation3(self.item, interaction)),
+                        ephemeral=True
+                    )
+                    return
+
+        add_item(self.item, interaction.guild.id)
+        await interaction.response.send_message(
+            "Objet créé !",
+            ephemeral=True
+        )
+
+class ContinueView(discord.ui.View):
+    def __init__(self, modal_factory):
+        super().__init__(timeout=180)
+        self.modal_factory = modal_factory
+
+    @discord.ui.button(label="Continuer", style=discord.ButtonStyle.primary)
+    async def continue_button(
+        self,
+        interaction: discord.Interaction,
+        button: discord.ui.Button
+    ):
+        await interaction.response.send_modal(self.modal_factory())
+
+def add_item(new_item, guild_id):
+    shop = Cf.get_shop(guild_id)
+    last_id = 0
+    for item in shop:
+        if int(item) > last_id:
+            last_id = int(item)
+    id = str(last_id + 1)
+    shop[id] = new_item
+    Cf.set_shop(guild_id, shop)
 
 def parse_duration(duration: str) -> datetime:
     match = re.fullmatch(r"(\d+)(min|h|d|w)", duration.lower())
@@ -104,10 +624,21 @@ class Shop(commands.Cog):
             return
 
         shop = Cf.get_shop(ctx.guild.id)
-        if shop == {}:
+        empty = True
+        for item in shop.values():
+            if item["buyable"]:
+                empty = False
+                break
+        if empty:
             embed = discord.Embed(color=discord.Color.red(), description=f"Désolé, mais il n'y a rien à vendre ici !")
             await ctx.send(embed=embed)
             return
+        buyable_items = [
+            (item_id, item)
+            for item_id, item in shop.items()
+            if item["buyable"]
+        ]
+        view = ShopPurchaseView(buyable_items)
         embed = discord.Embed(
             title="🛒 SHOP",
             description="Bienvenue au Shop.\nSélectionne un objet ci-dessous.",
@@ -115,22 +646,18 @@ class Shop(commands.Cog):
         )
         await ctx.send(
             embed=embed,
-            view=ShopView(ctx.guild.id)
+            view=view,
+            ephemeral=True
         )
 
     @guild_only
-    @commands.hybrid_command(name="use")
-    @app_commands.autocomplete(item=use_autocomplete)
-    async def use(self, ctx: commands.Context, item: str, target_user: discord.User | None = None, name: str | None = None):
+    @commands.hybrid_command(name="sell")
+    async def sell(self, ctx: commands.Context):
         """
-        Permet d'utiliser un objet.
+        Permet de vendre des objets
         :param ctx:
-        :param item: Objet à utiliser
-        :param target_user: Utilisateur ciblé (si l'objet le nécéssite)
-        :param name: Nom à donner (si l'objet le nécéssite)
         :return:
         """
-
         config = Cf.get_config(ctx.guild.id)
         if not config["enable_xp"]:
             await ctx.send(embed=discord.Embed(color=discord.Color.red(),
@@ -144,102 +671,34 @@ class Shop(commands.Cog):
                            ephemeral=True)
             return
 
-        user = ctx.author
-        user_data = Cf.get_user_data(user.id, ctx.guild.id)
+        user_data = Cf.get_user_data(ctx.author.id, ctx.guild.id)
         shop = Cf.get_shop(ctx.guild.id)
-
-        if not item in shop:
-            embed = discord.Embed(color=discord.Color.red(), description=f"Désolé, cet objet n'existe pas")
-            await ctx.send(embed=embed)
+        allow = False
+        for item_id in user_data["items"]:
+            item = shop[item_id]
+            if item["sellable"]:
+                allow = True
+                break
+        if not allow:
+            await ctx.send(embed=discord.Embed(color=discord.Color.red(), description="Vous n'avez rien à vendre"), ephemeral=True)
             return
 
-        if not item in user_data["items"].keys():
-            embed = discord.Embed(color=discord.Color.red(), description="Vous n'avez pas cet objet. Utilisez /shop pour l'acheter !")
-            await ctx.send(embed=embed)
-            return
-
-
-        item_id = item
-        item = shop[item]
-        type = item["use"]["type"]
-
-        if type == "add_role":
-            role_id = item["use"]["role"]
-            role = await ctx.guild.fetch_role(role_id)
-            await ctx.author.add_roles(role)
-            expiration = parse_duration(item["use"]["time"])
-            user_data["temp_effects"][item_id] = expiration.isoformat()
-
-
-        elif type == "mult_xp":
-            role_id = item["use"]["role"]
-            role = await ctx.guild.fetch_role(role_id)
-            await ctx.author.add_roles(role)
-            user_data["mult_xp"] = item["use"]["mult"]
-            expiration = parse_duration(item["use"]["time"])
-            user_data["temp_effects"][item_id] = expiration.isoformat()
-
-        elif type == "mult_money":
-            role_id = item["use"]["role"]
-            role = await ctx.guild.fetch_role(role_id)
-            await ctx.author.add_roles(role)
-            user_data["mult_money"] = item["use"]["mult"]
-            expiration = parse_duration(item["use"]["time"])
-            user_data["temp_effects"][item_id] = expiration.isoformat()
-
-        elif type == "add_xp":
-            user_data["xp"] += item["use"]["amount"]
-
-        elif type == "rename":
-            member = await ctx.guild.fetch_member(target_user.id)
-            await member.edit(nick=name)
-
-
-        if user_data["items"][item_id] == 1:
-             del user_data["items"][item_id]
-        else:
-            user_data["items"][item_id] -= 1
-        Cf.set_user_data(user.id, ctx.guild.id, user_data)
-
-        embed = discord.Embed(color=discord.Color.blue(), description=item["use"]["description"])
-        await ctx.send(embed=embed)
-
-    async def shop_add_type_autocomplete(self, interaction: discord.Interaction, current: str):
-        return [
-            app_commands.Choice(name="add_role", value="add_role"),
-            app_commands.Choice(name="mult_xp", value="mult_xp"),
-            app_commands.Choice(name="mult_money", value="mult_money"),
-            app_commands.Choice(name="add_xp", value="add_xp"),
-            app_commands.Choice(name="rename", value="rename"),
-        ]
+        items = [(item_id, item) for item_id, item in shop.items() if item["sellable"] and item_id in user_data["items"]]
+        view = ShopPurchaseView(items, "sell")
+        embed = discord.Embed(color=discord.Color.gold(), title="Vendre des objets", description=f"Choisis un objet à vendre")
+        await ctx.send(embed=embed, view=view, ephemeral=True)
 
     @guild_only
-    @commands.hybrid_command(name="shop_add")
-    @app_commands.autocomplete(type=shop_add_type_autocomplete)
+    @commands.hybrid_command(name="add_item")
     @commands.has_permissions(administrator=True)
-    async def shop_add(self, ctx: commands.Context, name: str, emoji: str, description: str, price: int, type: str, use_description: str, role: discord.Role = None, time: str = None, mult: int = None, amount: int = None):
+    async def add_item(self, ctx: commands.Context):
         """
-        Ajoute un objet dans le shop
+        Ajoute un objet
         :param ctx: Context
-        :param name: Nom de l'objet
-        :param emoji: Emoji de l'objet
-        :param description: Description de l'objet dans le shop
-        :param price: Prix de l'objet en ₣
-        :param type: Type d'objet (ajouter un role, multiplier l'XP ou l'argent, ajouter de l'XP ou rename quelqu'un
-        :param use_description: Description de l'objet au moment de l'utilisation
-        :param role: Rôle à attribuer (si type est add_role, mult_xp ou mult_money)
-        :param time: Durée de l'utilisation (si type est add_role, mult_xp ou mult_money)
-        :param mult: Multiplication de l'XP ou de l'argent (si type est mult_xp ou mult_money)
-        :param amount: XP à ajouter (si type est add_xp)
         :return:
         """
 
         config = Cf.get_config(ctx.guild.id)
-        if not config["enable_xp"]:
-            await ctx.send(embed=discord.Embed(color=discord.Color.red(),
-                                               description=f"Désolé, mais l'économie n'est pas activée sur ce serveur !"),
-                           ephemeral=True)
-            return
 
         if not config["enable_shop"]:
             await ctx.send(embed=discord.Embed(color=discord.Color.red(),
@@ -247,76 +706,19 @@ class Shop(commands.Cog):
                            ephemeral=True)
             return
 
-        shop = Cf.get_shop(ctx.guild.id)
-        last_id = 0
-        for item in shop:
-            if int(item) > last_id:
-                last_id = int(item)
-        id = str(last_id + 1)
-
-        shop[id] = {
-            "name": name,
-            "description": description,
-            "emoji": emoji,
-            "price": price,
-            "use": {
-                "type": type,
-                "description": use_description,
-            }
-        }
-
-        if type in ["add_role", "mult_xp", "mult_money"]:
-            if not time:
-                embed = discord.Embed(color=discord.Color.red(), description="Veuillez indiquer une durée (time)")
-                await ctx.send(embed=embed)
-                return
-            match = re.fullmatch(r"(\d+)(min|h|d|w)", time.lower())
-            if match is None:
-                embed = discord.Embed(color=discord.Color.red(), description="Veuillez indiquer une durée valide (nombre + min, h, d ou w)")
-                await ctx.send(embed=embed)
-                return
-            shop[id]["use"]["time"] = time
-            if not role:
-                embed = discord.Embed(color=discord.Color.red(), description="Veuillez indiquer un rôle (role)")
-                await ctx.send(embed=embed)
-                return
-            shop[id]["use"]["role"] = role.id
-
-        if type in ["mult_xp", "mult_money"]:
-            if not mult:
-                embed = discord.Embed(color=discord.Color.red(), description="Veuillez indiquer un multiplicateur (mult)")
-                await ctx.send(embed=embed)
-                return
-            shop[id]["use"]["mult"] = mult
-
-        if type == "add_xp":
-            if not amount:
-                embed = discord.Embed(color=discord.Color.red(), description="Veuillez indiquer un nombre d'XP (amount)")
-                await ctx.send(embed=embed)
-                return
-            shop[id]["use"]["amount"] = amount
-
-        Cf.set_shop(ctx.guild.id, shop)
-
-        embed = discord.Embed(color=discord.Color.blue(), description=f"Vous avez bien rajouté **{emoji} {name}** au shop ! Faîtes /shop pour le voir !")
-        await ctx.send(embed=embed)
+        await ctx.interaction.response.send_modal(ItemCreation1())
 
     @guild_only
-    @commands.hybrid_command(name="shop_view")
+    @commands.hybrid_command(name="view_items")
     @app_commands.autocomplete()
     @commands.has_permissions(administrator=True)
-    async def shop_view(self, ctx: commands.Context):
+    async def view_items(self, ctx: commands.Context):
         """
-        Permet de voir les items du shop ainsi que leurs effets
+        Permet de voir les items ainsi que leurs effets
         :param ctx:
         :return:
         """
         config = Cf.get_config(ctx.guild.id)
-        if not config["enable_xp"]:
-            await ctx.send(embed=discord.Embed(color=discord.Color.red(),
-                                               description=f"Désolé, mais l'économie n'est pas activée sur ce serveur !"),
-                           ephemeral=True)
-            return
 
         if not config["enable_shop"]:
             await ctx.send(embed=discord.Embed(color=discord.Color.red(),
@@ -325,37 +727,32 @@ class Shop(commands.Cog):
             return
 
         shop = Cf.get_shop(ctx.guild.id)
-        embed = discord.Embed(color=discord.Color.green(), title="Objets achetables au shop", description=f"")
-        for item_id, item in shop.items():
-            embed.description += f"""
-            - Objet {item_id} : **{item["emoji"]}{item["name"]}**
-            > *{item["description"]}*
-            > Prix : {item["price"]}{flamcoin_symbol}
-            Utilisation :
-            > Type : {item["use"]["type"]}
-            > Description : {item["use"]["description"]}
-            {f"> Rôle : {await ctx.guild.fetch_role(item["use"].get("role"))}\n" if item["use"].get("role") else ""}{f"> Temps : {item["use"].get("time")}\n" if item["use"].get("time") else ""}{f"> Nombre : {item["use"].get("amount")}\n" if item["use"].get("amount") else ""}{f"> Multiplicateur  : {item["use"].get("mult")}\n" if item["use"].get("mult") else ""}
-"""
-        await ctx.send(embed=embed, ephemeral=True)
+
+        if not shop:
+            await ctx.send(
+                "Aucun objet.",
+                ephemeral=True
+            )
+            return
+
+        view = ItemsView(ctx, shop)
+
+        await ctx.send(
+            embed=view.create_embed(),
+            view=view,
+            ephemeral=True
+        )
 
     @guild_only
     @commands.hybrid_command(name="shop_delete")
-    @app_commands.autocomplete(item=use_autocomplete)
     @commands.has_permissions(administrator=True)
-    async def shop_delete(self, ctx: commands.Context, item: str):
+    async def shop_delete(self, ctx: commands.Context):
         """
         Retire un objet du shop et des inventaires
         :param ctx: Context
-        :param item: Objet à retirer
         :return:
         """
         config = Cf.get_config(ctx.guild.id)
-        if not config["enable_xp"]:
-            await ctx.send(embed=discord.Embed(color=discord.Color.red(),
-                                               description=f"Désolé, mais l'économie n'est pas activée sur ce serveur !"),
-                           ephemeral=True)
-            return
-
         if not config["enable_shop"]:
             await ctx.send(embed=discord.Embed(color=discord.Color.red(),
                                                description=f"Désolé, mais le shop n'est pas activée sur ce serveur !"),
@@ -363,12 +760,13 @@ class Shop(commands.Cog):
             return
 
         shop = Cf.get_shop(ctx.guild.id)
-        name = shop[item]["name"]
-        del shop[item]
-        Cf.set_shop(ctx.guild.id, shop)
-
-        embed = discord.Embed(color=discord.Color.green(), description=f"L'objet {name} n'existe plus.")
-        await ctx.send(embed=embed)
+        items = [
+            (item_id, item)
+            for item_id, item in shop.items()
+        ]
+        view = ShopPurchaseView(items, "delete")
+        embed = discord.Embed(color=discord.Color.red(), description=f"Choisissez un objet à supprimer")
+        await ctx.send(embed=embed, view=view, ephemeral=True)
 
 async def setup(bot):
     await bot.add_cog(Shop(bot))

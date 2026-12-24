@@ -79,6 +79,7 @@ config_value_types = {
     "enable_slimania": bool,
     "enable_alarm": bool,
     "enable_music": bool,
+    "enable_nation": bool
 }
 
 #the kinds of data are what exactly?

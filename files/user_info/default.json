@@ -5,8 +5,11 @@
   "mult_xp": 1,
   "mult_money": 1,
   "temp_effects": {},
-  "items": {
-  },
-  "music_stats": {
-  }
+  "items": {},
+  "music_stats": {},
+  "unlocked_recipes": [],
+  "crafting": {},
+  "gathering": null,
+  "finished_gathering": null,
+  "nation": null
 }
