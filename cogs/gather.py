@@ -437,6 +437,10 @@ class Gather(commands.Cog):
             return
 
         gather = Cf.get_gather(ctx.guild.id)
+        if not place in gather:
+            await ctx.send("Cet endroit n'existe pas", ephemeral=True)
+            return
+
         user_data = Cf.get_user_data(ctx.author.id, ctx.guild.id)
         if user_data["gathering"]:
             await ctx.send(f"Vous êtes déjà en train de récolter des ressources dans **{gather[user_data["gathering"]]}**. Soyez patient !")
