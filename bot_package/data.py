@@ -79,6 +79,7 @@ config_value_types = {
     "enable_slimania": bool,
     "enable_alarm": bool,
     "enable_music": bool,
+    "enable_nation": bool
 }
 
 #the kinds of data are what exactly?
@@ -145,7 +146,21 @@ Ces deux choses sont manageable par un admin avec /stats_mod.
 
 - Shop :
 Le shop est une boutique accessible via le /shop. On peut y acheter des objets. Vous pouvez ensuite utiliser cet objet via le /use.
-Le shop est entièrement customisable par un admin via le /shop_add et le /shop_delete. 
+Le /sell est le shop mais on peut y vendre des trucs
+Le shop est entièrement customisable par un admin via le /add_item et le /delete_item. 
+
+- Craft :
+/craft ouvre un panel dans lequel on peut utiliser plusieurs items pour en faire d'autres
+Les crafts sont entièrement customisables avec /edit_crafts
+
+- Gather :
+/gather <endroit> permet de récolter des matériaux à un endroit spécifique
+Les endroits sont entièrement customisables avec /gather_config
+
+- Nations :
+Les nations sont des regroupement de membres
+Une nation peut avoir une banque (stocker de l'argent), un entrepôt (stocker des items), une usine (automatiser le craft), une ferme (automatiser la récolte) et une boutique en ligne (automatiser la vente).
+Les automatisations utilisent la banque et l'entrepôt.
 
 - Alarmes :
 Avec /alarm, vous pouvez créer des alarmes qui vous pingueront dans le salon alarme (s'il y en a un) au moment et au jour que vous choisirez.
@@ -170,7 +185,7 @@ Si je bug, la raison est souvent :
 
 Vous pouvez contacter Bello (mon créateur) :
 - Discord : bello_leslime
-- Mail pro : belloleslime@slimepunk.fr
+- Mail pro : belloleslime@slimepunk.fr (marche pas pour l'instant donc contentez-vous du discord)
 
 ## LIENS UTILES :
 - Site du bot : https://slimepunk.fr/bello/bellobot
