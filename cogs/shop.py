@@ -744,9 +744,9 @@ class Shop(commands.Cog):
         )
 
     @guild_only
-    @commands.hybrid_command(name="shop_delete")
+    @commands.hybrid_command(name="delete_item")
     @commands.has_permissions(administrator=True)
-    async def shop_delete(self, ctx: commands.Context):
+    async def delete_item(self, ctx: commands.Context):
         """
         Retire un objet du shop et des inventaires
         :param ctx: Context
