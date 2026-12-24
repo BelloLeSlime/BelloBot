@@ -600,6 +600,11 @@ class Craft(commands.Cog):
                            ephemeral=True)
             return
 
+        user_data = Cf.get_user_data(ctx.author.id, ctx.guild.id)
+        if not user_data["unlocked_recipes"]:
+            await ctx.send("Vous n'avez aucune recette de débloquée", ephemeral=True)
+            return
+
         view = Workbench(ctx)
         embed = view.create_embed()
         await ctx.send(embed=embed, view=view, ephemeral=True)
