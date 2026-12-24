@@ -36,7 +36,7 @@ class Inventory(discord.ui.View):
         self.ctx = ctx
         self.page = 0
         self.refresh_inventory()
-        self.max_pages = max(1, (len(self.inventory) + 4) // 25)
+        self.max_pages = max(1, (len(self.inventory) + 24) // 25)
         self.update_buttons()
         inv = {}
         shop = Cf.get_shop(self.ctx.guild.id)
@@ -52,7 +52,7 @@ class Inventory(discord.ui.View):
 
     async def update(self, interaction):
         self.refresh_inventory()
-        self.max_pages = max(1, (len(self.inventory) + 4) // 25)
+        self.max_pages = max(1, (len(self.inventory) + 24) // 25)
         if self.page >= self.max_pages:
             self.page = self.max_pages-1
         self.update_buttons()

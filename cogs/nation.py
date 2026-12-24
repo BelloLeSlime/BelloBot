@@ -96,7 +96,7 @@ class ItemSelectionWarehouse(discord.ui.View):
                 self.role = member["role"]
                 break
         self.page = 0
-        self.max_pages = (len(self.nation["items"]) + 24) //25
+        self.max_pages = max(1, (len(self.nation["items"]) + 24) //25)
         self.items = {}
         shop = Cf.get_shop(self.ctx.guild.id)
         for item_id, amount in self.nation["items"].items():
@@ -191,7 +191,7 @@ class CraftSelection(discord.ui.View):
     def __init__(self, craft, shop, callback_func):
         super().__init__()
         self.page = 0
-        self.max_pages = (len(craft) + 24) // 25
+        self.max_pages = max(1, (len(craft) + 24) // 25)
         self.craft = craft
         self.shop = shop
         self.callback_func = callback_func
@@ -459,7 +459,7 @@ class NationMembers(discord.ui.View):
                 self.role = member["role"]
                 break
         self.page = 0
-        self.max_pages = (len(self.nation["members"]) + 24) // 25
+        self.max_pages = max(1, (len(self.nation["members"]) + 24) // 25)
 
         self.update_buttons()
 
@@ -628,7 +628,7 @@ class NationWarehouse(discord.ui.View):
                 self.role = member["role"]
                 break
         self.page = 0
-        self.max_pages = (len(self.nation["items"]) + 24) //25
+        self.max_pages = max(1, (len(self.nation["items"]) + 24) //25)
 
         if len(self.nation["items"]) > 0:
             shop = Cf.get_shop(self.ctx.guild.id)
