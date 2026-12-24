@@ -283,7 +283,7 @@ class CraftPanel(discord.ui.View):
         self.page=0
         self.craft = Cf.get_craft(ctx.guild.id)
         self.shop = Cf.get_shop(ctx.guild.id)
-        self.max_pages=max(1, (len(self.craft) + 4) // 25)
+        self.max_pages=max(1, (len(self.craft) + 24) // 25)
 
         if len(self.craft) > 0:
             self.edit_recipe_select = CraftSelect(self.craft, self.shop, self.page, self.edit_recipe, "Modifier une recette...")
