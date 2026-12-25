@@ -501,11 +501,9 @@ class Workbench(discord.ui.View):
         self.add_item(self.select)
 
         self.update_buttons()
-        self.update_unlocked_recipes()
 
     async def update(self, interaction):
-        self.user_data = Cf.get_user_data(ctx.author.id, ctx.guild.id)
-        self.update_unlocked_recipes()
+        self.user_data = Cf.get_user_data(self.ctx.author.id, self.ctx.guild.id)
         self.update_buttons()
         self.update_select()
         embed = self.create_embed()
@@ -515,16 +513,6 @@ class Workbench(discord.ui.View):
         view = WorkbenchRecipeSelect(self.ctx, self.craft, self.shop, self.user_data, recipe_id, self.update)
         embed = view.create_embed()
         await interaction.response.edit_message(embed=embed, view=view)
-
-    def update_unlocked_recipes(self):
-        for recipe_id, recipe in self.craft.items():
-            if recipe_id in self.user_data["unlocked_recipes"]:
-                continue
-            for item_id in recipe["input"].keys():
-                if item_id in self.user_data["items"]:
-                    self.user_data["unlocked_recipes"].append(recipe_id)
-                    Cf.set_user_data(self.ctx.author.id, self.ctx.guild.id, self.user_data)
-                    break
 
     def update_select(self):
         self.remove_item(self.select)
@@ -600,6 +588,7 @@ class Craft(commands.Cog):
                            ephemeral=True)
             return
 
+        Cf.update_unlocked_recipes(ctx.author.id, ctx.guild.id)
         user_data = Cf.get_user_data(ctx.author.id, ctx.guild.id)
         if not user_data["unlocked_recipes"]:
             await ctx.send("Vous n'avez aucune recette de débloquée", ephemeral=True)
