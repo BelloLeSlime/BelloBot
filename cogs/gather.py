@@ -443,7 +443,7 @@ class Gather(commands.Cog):
 
         user_data = Cf.get_user_data(ctx.author.id, ctx.guild.id)
         if user_data["gathering"]:
-            await ctx.send(f"Vous êtes déjà en train de récolter des ressources dans **{gather[user_data["gathering"]]}**. Soyez patient !")
+            await ctx.send(f"Vous êtes déjà en train de récolter des ressources dans **{gather[user_data["gathering"]]["name"]}**. Soyez patient !", ephemeral=True)
             return
 
         user_data["gathering"] = place
