@@ -1229,6 +1229,8 @@ async def check_effect_expiration(bot):
     :return:
     """
     for guild in bot.guilds:
+        if not guild.id in os.listdir("files/user_info/"):
+            continue
         config = get_config(guild.id)
         if not config["enable_shop"]:
             continue
@@ -1277,6 +1279,8 @@ async def check_crafts(bot):
     :return:
     """
     for guild in bot.guilds:
+        if not guild.id in os.listdir("files/user_info/"):
+            continue
         config = get_config(guild.id)
         if not config["enable_shop"]:
             continue
@@ -1309,6 +1313,8 @@ async def check_crafts(bot):
 
 async def check_gather(bot):
     for guild in bot.guilds:
+        if not guild.id in os.listdir("files/user_info/"):
+            continue
         config = get_config(guild.id)
         if not config["enable_shop"]:
             continue
@@ -1345,6 +1351,8 @@ async def check_gather(bot):
 
 async def check_nation_automation(bot):
     for guild in bot.guilds:
+        if not guild.id in os.listdir("files/user_info/"):
+            continue
         config = get_config(guild.id)
         if not config["enable_nation"]:
             continue
