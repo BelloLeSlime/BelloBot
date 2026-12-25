@@ -655,6 +655,18 @@ def parse_duration(duration: str) -> datetime:
         return now + timedelta(weeks=amount)
     return now
 
+def update_unlocked_recipes(user_id, guild_id):
+    user_data = get_user_data(user_id, guild_id)
+    craft = get_craft(guild_id)
+    for recipe_id, recipe in craft.items():
+        if recipe_id in user_data["unlocked_recipes"]:
+            continue
+        for item_id in recipe["input"].keys():
+            if item_id in user_data["items"]:
+                user_data["unlocked_recipes"].append(recipe_id)
+                set_user_data(user_id, guild_id, user_data)
+                break
+
 #------------------------------------------------------------ON MESSAGE PROCESS
 
 async def ai_process(bot: commands.Bot, message: discord.Message):
@@ -1288,6 +1300,7 @@ async def check_crafts(bot):
             if user_id in [".gitignore", "default.json"]:
                 continue
             user_id = user_id.removesuffix(".json")
+            update_unlocked_recipes(user_id, guild.id)
             user_data = get_user_data(user_id, guild.id)
             for recipe_id, finished in user_data["crafting"].copy().items():
                 finished = datetime.fromisoformat(finished)
