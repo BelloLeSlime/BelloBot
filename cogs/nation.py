@@ -689,7 +689,7 @@ class NationWarehouse(discord.ui.View):
             await interaction.repsonse.send("Vous n'avez plus cet objet. Tu te croyais malin à utiliser ou vendre cet objet avant de le mettre dans l'entrepôt ?", ephemeral=True)
         self.update_nation()
         items = 0
-        for item_id, amount in self.nation["items"].items():
+        for amount in self.nation["items"].values():
             items += amount
         if (items == self.nation["upgrades"]["warehouse"]*30) if self.nation["upgrades"]["warehouse"] != 5 else False:
             await interaction.response.send("L'entrepôt n'est pas capable de contenir autant d'objets. Tu te croyais malin à demander à quelqu'un d'autre de mettre un objet en même temps que toi ?", ephemeral=True)
