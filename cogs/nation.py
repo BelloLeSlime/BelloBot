@@ -695,7 +695,6 @@ class NationWarehouse(discord.ui.View):
             await interaction.response.send("L'entrepôt n'est pas capable de contenir autant d'objets. Tu te croyais malin à demander à quelqu'un d'autre de mettre un objet en même temps que toi ?", ephemeral=True)
             return
 
-
         if item_id in self.nation["items"]:
             self.nation["items"][item_id] += 1
         else:

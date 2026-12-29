@@ -3,6 +3,35 @@ from discord.ext import commands
 from discord import app_commands
 from bot_package.data import help_message, automatic_message
 
+class HelpGuide(discord.ui.View):
+    def __init__(self):
+        super().__init__()
+        self.page = 0
+        self.max_pages = len(help_message)
+
+        self.previous.disabled = self.page == 0
+        self.next.disabled = self.page == self.max_pages - 1
+
+    def create_embed(self):
+        title, description = list(help_message.items())[self.page]
+        embed = discord.Embed(color=discord.Color.green(), title=title, description=description)
+        embed.set_footer(text=f"Page {self.page + 1}/{self.max_pages}")
+        return embed
+
+    async def update(self, interaction):
+        self.previous.disabled = self.page == 0
+        self.next.disabled = self.page == self.max_pages - 1
+        await interaction.response.edit_message(embed=self.create_embed(), view=self)
+
+    @discord.ui.button(label="Précédent", style=discord.ButtonStyle.secondary)
+    async def previous(self, interaction, button):
+        self.page -= 1
+        await self.update(interaction)
+
+    @discord.ui.button(label="Suivant", style=discord.ButtonStyle.secondary)
+    async def next(self, interaction, button):
+        self.page += 1
+        await self.update(interaction)
 
 class Help(commands.Cog):
     """
@@ -49,8 +78,9 @@ class Help(commands.Cog):
             await ctx.send(embed=embed)
             return
 
-        embed = discord.Embed(color=discord.Color.green(), title="Bonjour, je suis BelloBot", description=help_message)
-        await ctx.send(embed=embed)
+        view = HelpGuide()
+        embed = view.create_embed()
+        await ctx.send(embed=embed, view=view)
 
     @commands.hybrid_command(name="ping")
     async def ping(self, ctx: commands.Context):

@@ -202,7 +202,5 @@ class Voice(commands.Cog):
         embed = discord.Embed(color=discord.Color.green(), description=music_str, title=f"Musiques écoutées par {user.display_name}")
         await ctx.send(embed=embed)
 
-
-
 async def setup(bot):
     await bot.add_cog(Voice(bot))
