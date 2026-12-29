@@ -185,15 +185,10 @@ class Admin(commands.Cog):
             return
 
         for file in os.listdir("./files/user_info/{interaction.guild.id}/"):
-            user_data_xp = Cf.read_json(f"files/user_info/{ctx.guild.id}/{file}")
-            user_data_xp["xp"] = 0
-            user_data_xp["money"] = 0
-            user_data_xp["level"] = 1
-            user_data_xp["mult_xp"] = 1
-            user_data_xp["mult_money"] = 1
-            user_data_xp["temp_effects"] = {}
-            user_data_xp["items"] = {}
-            Cf.write_json(user_data_xp, f"files/user_info/{ctx.guild.id}/{file}")
+            Cf.set_user_data(int(file.removesuffix(".json")), ctx.guild.id, Cf.read_json("files/user_info/default.json"))
+
+        Cf.set_nations(ctx.guild.id, {})
+
         await ctx.send(f"Vous avez bien remit le serveur à 0.", ephemeral=True)
 
     async def stats_mod_what_autocomplete(self, interaction: discord.Interaction, current: str):

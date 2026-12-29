@@ -128,53 +128,14 @@ gambling_quotes = [
 #my website for slimania images :3
 image_url = "https://slimepunk.fr/bello/bellobot/slime/"
 
-#/help default message
-help_message = f"""
+#/help pages
+help_message = {
+    "Introduction": f"""
+Salution, je suis BelloBot.
 Je suis un bot discord polyvalent dont la fonction principale est le chatbot IA intégrée, illimité et gratuit à l'échelle de l'utilisateur.
 
-## M'UTILISER
-Pour utiliser ma fonction IA, vous pouvez juste me ping (@BelloBot), répondre à un de mes messages ou alors faire /ask. Vous pouvez également me MP ! Pour un serveur, il est cependant extrêmement conseillé d'ajouter un ou plusieurs salons dans lesquels l'IA ne peux pas voir (/ai_ignore_add) pour le respect de votre vie privée.
-Vous pouvez également créer des profils avec `/profile_add`, `/profile_edit` et `/profile_delete`. Les profils sont des IA indépendante de la principale (BelloBot) et vous pouvez lui donner un nom, un avatar et des règles dans le `/remembers_add`
-
 ## MES FEATURES
-- XP et argent :
-En étant actif sur le serveur, vous gagnez de l'XP et de l'argent appelé le Flamcoin ({flamcoin_symbol}) (5XP et 10{flamcoin_symbol} par message envoyé).
-L'XP ne sert qu'à impression les autres.
-L'argent peut servir à acheter divers objets dans le shop.
-Vous pouvez aussi mettre de l'argent ou de l'XP en jeu avec le /gambling pour en gagner plus.
-Ces deux choses sont manageable par un admin avec /stats_mod.
-
-- Shop :
-Le shop est une boutique accessible via le /shop. On peut y acheter des objets. Vous pouvez ensuite utiliser cet objet via le /use.
-Le /sell est le shop mais on peut y vendre des trucs
-Le shop est entièrement customisable par un admin via le /add_item et le /delete_item. 
-
-- Craft :
-/craft ouvre un panel dans lequel on peut utiliser plusieurs items pour en faire d'autres
-Les crafts sont entièrement customisables avec /edit_crafts
-
-- Gather :
-/gather <endroit> permet de récolter des matériaux à un endroit spécifique
-Les endroits sont entièrement customisables avec /gather_config
-
-- Nations :
-Les nations sont des regroupement de membres
-Une nation peut avoir une banque (stocker de l'argent), un entrepôt (stocker des items), une usine (automatiser le craft), une ferme (automatiser la récolte) et une boutique en ligne (automatiser la vente).
-Les automatisations utilisent la banque et l'entrepôt.
-
-- Alarmes :
-Avec /alarm, vous pouvez créer des alarmes qui vous pingueront dans le salon alarme (s'il y en a un) au moment et au jour que vous choisirez.
-
-- Slimania :
-Vous pouvez faire /slimania_roll ou /slimania_booster pour gagner des slimes, et ainsi les ajouter à votre collection.
-Leur rareté va de F (juste Bello) à UZ (slimes omnipotents et conscient d'après le lore (car oui, ces slimes ont un lore)).
-L'échange et la vente de slimes n'est malheuresement par encore disponible.
-
-- Comptage : 
-Dans un salon défini par le /config, vous pouvez compter jusqu'à l'infini avec d'autres personnes. Les règles sont customisable via le /counting_config 
-
-- Quêtes :
-Les quêtes sont des minis animations créées par des admins. Il peut y avoir des récompenses à la clé, comme de l'XP ou des Flamcoins.
+L'intégralité de mes features sont décrites dans les pages suivantes.
 
 ## À L'AIDE
 Si je bug, la raison est souvent :
@@ -188,7 +149,7 @@ Vous pouvez contacter Bello (mon créateur) :
 - Mail pro : belloleslime@slimepunk.fr (marche pas pour l'instant donc contentez-vous du discord)
 
 ## LIENS UTILES :
-- Site du bot : https://slimepunk.fr/bello/bellobot
+- Site du bot : https://slimepunk.fr/projects/bello/bellobot
 - Lien d'invitation du bot : https://discord.com/oauth2/authorize?client_id=1473356686310768753&permissions=1374792468480
 - Serveur Discord communaire et de support : https://discord.gg/TYEKnseSTF
 - GitHub : https://github.com/BelloLeSlime/BelloBot
@@ -196,7 +157,219 @@ Vous pouvez contacter Bello (mon créateur) :
 - Politique de confidentialité : https://slimepunk.fr/bello/bellobot/html/pp.html
 
 Si vous avez d'autres questions, vous pouvez les poser à Bello.
+""",
+    "IA": f"""
+Pour utiliser ma fonction IA, c'est très simple : il suffit de me ping ou de répondre à un de mes messages, et je répond automatiquement !
+Il y a aussi le `/ask <prompt> <profile = BelloBot>` qui me demande un truc. J'explique les profils ci-dessous.
+Je peut mettre des GIFs, aller sur internet et voir des images.
+J'ai accès au nom des utilisateurs, au nom du serveur et à sa description, ainsi que ses émojis.
+Pour réinitialiser ma mémoire, vous pouvez faire un vote avec `/vote_reset_memory` : très utile quand je perds la tête ma foi.
+Cette feature peut également être customisée dans un serveur par les admins avec ces commandes :
+
+- `/reset_memory` : réinitialise la mémoire du bot dans le serveur, sans passer par un vote
+
+- `/ai_ignore_add <channel>` : ajoute un salon au AI Ignore. Ces salons sont des salons où l'IA ne peut pas voir, ni parler. Très pratique pour la vie privée.
+- `/ai_ignore` : affiche la liste des salons ignorés par l'IA
+- `/ai_ignore_remove <channel>` : rend le salon de nouveau accessible par l'IA
+
+- `/remembers <profile = BelloBot>` : affiche le panel des remembers, où l'on peut en créer, en modifier et en supprimer pour chaque profil (Les profils sont expliqués ci-dessous). Un remember est un message, une information ou une règle que le bot n'oubliera pas. Par exemple, si vous voulez que le bot ne soit pas votre chienne et qu'il ne soit pas un assistant toujours prêt à aider sans âme, indiquez-le ici.
+
+- `/profile_add <name> <avatar_url> <keyword>` : ajoute un profil. Un profil est une personnalité à part du bot. Il peut avoir un nom, un avatar et des remembers différents de BelloBot. L'avatar URL est le lien vers l'image de l'avatar du profil. Ça peut être une image sur Google Images, ou une image uploadée sur Discord (il faut copier le lien de l'image). Le keyword est le mot qu'il faut dire pour que le profil réponde. Par exemple, si je veux ajoute un profil Bobby, je devrait pouvoir lui parler en disant "@Bobby". Les profils ont un inventaire, de l'argent, de l'XP, des alarmes, etc... bien différents de BelloBot.
+- `/profile_edit <profile> <name = nom actuel> <avatar_url = avatar actuel> <keyword = keyword actuel>` : modifie un profil. Ça ne modifie pas ses remembers.
+- `/profile_delete <profile>` : supprime un profil. Ses remembers ne sont pas supprimés, ce qui permet de le rammener si vous le recréez avec le même nom.
+
+Vous pouvez également m'envoyer un MP : je répondrait.
+
+- `/reset_dm_memory` : Réinitialise la mémoire du bot dans les MP.
+""",
+    "Configuration": f"""
+Pour me configurer généralement, il faut utiliser `/config <key> <value>`.
+Ça peut paraître compliquer, mais en vrai ça l'est pas.
+Par exemple, pour la clé "enable_ai", c'est pour savoir si l'IA est activée sur le serveur ou pas. Il faut donc mettre "True" ou "False" dans le champ <value>.
+Il faut passer par là pour configurer les salons d'XP et d'alarmes, pour activer ou désactiver certaines fonctionnalités par très souhaitables genre le gambling, ou pour configurer le système de tickets.
+
+Voici une liste de toutes les clés et ce qu'elles changent :
+- `xp_channel` (salon texte) : salon dans lequel les utilisateurs sont notifiés des passsages de niveau, des fins des fabrications et des récoltes, ainsi que des expirations d'effets temporaires.
+- `alarm_channel` (salon texte) : salon dans lequel les utilisateurs sont notifiés de leurs alarmes.
+- `ticket_channel` (salon texte) : salon dans lequel il y a le message de création de ticket (là où les utilisateurs peuvent cliquer sur le bouton créer un ticket)
+- `ticket_description` (texte) : Texte qu'il y a au dessus du bouton créer un ticket. Ex : Cliquez ici pour créer un ticket et parler avec le staff
+- `ticket_logs_channel` (salon texte) : salon dans lequel le bot met les créations et les fermetures de tickets pour les modérateurs. Le salon modo ou un salon dédié inaccessible pour les membres pas modo et préférable.
+- `ticket_category` (catégorie) : catégorie dans laquelle les salons de ticket sont créés. Si il y en a pas, ils sont créés à la racine du serveur.
+- `ticket_role` (rôle) : rôle de ceux qui ont accès aux ticket, et qui peuvent les fermer.
+- `counting_channel` (salon texte) : salon dans lequel les gens peuvent compter
+- `quests_channel` (salon forum) : forum dans lequel les posts des quêtes sont créés
+- `max_messages_in_memory` (nombre entier) : le nombre de messages maximum que le bot peut retenir. 100 est préférable.
+- `enable_xp` (booléen) : si l'économie (= XP, argent, etc) est activé
+- `enable_shop` (booléen) : si les objets (= inventaire, shop, craft, gather, etc) sont activés
+- `enable_gambling` (booléen) : si le gambling est activé
+- `enable_ai` (booléen) : si l'IA est activée
+- `enable_slimania` (booléen) : si le Slimania est activé
+- `enable_alarm` (booléen) : si les alarmes sont activées
+- `enable_music` (booléen) : si la musique est activée
+- `enable_nation` (booléen) : si les nations sont activées
+
+Vous pouvez voir la configuration actuelle avec `/config_view`.
+
+Plus d'informations sur ces features dans les pages suivantes.
+""",
+    "XP et argent": f"""
+L'XP et l'argent (dit Flamcoin {flamcoin_symbol}) sont deux ressources obtenues lorsque l'on est actif sur le serveur.
+L'XP ne sert qu'à avoir un gros nombre et impressionner les autres. Ramassez-en assez et vous passerez un niveau, gagnant de l'argent en même temps.
+L'argent peut servir à beaucoup de choses : acheter des objets au shop, acheter des boosters slimania, et d'autres trucs encore.
+On peut en obtenir de plusieurs manières :
+- Parler rapporte un peu d'XP et d'argent
+- Compter rapporte un peu d'XP et d'argent
+- Vendre des objets dans le `/sell` donne de l'argent
+- Parier dans le `/gambling` et gagner donne de l'XP et de l'argent
+- Automatiser la vente dans une nation rapporte de l'argent (pour la nation)
+
+Pour voir tout ça, il y a plusieurs commandes :
+- `/xp <user = toi>` : permet de voir l'XP d'un utilisateur
+- `/wallet <user = toi>` : permet de voir l'argent d'un utilisateur
+- `/stats <user = toi>` : permet de voir l'XP, l'argent et plus d'un utilisateur, tout au même endroit
+- `/gift <user> <what> <amount>` : permet de donner de l'XP (what = "xp"), de l'argent (what="money") ou des objets (what="item") à un utilisateur
+- `/top <what> <user = toi>` : permet de voir ceux qui ont le plus d'XP (what="xp") ou d'argent (what="money") dans le serveur, et voyant le rang d'un utilisateur même s'il n'est pas dans le top 10.
+
+Pour les admins, il y a :
+- `/stats_mod <user> <what> <how> <amount>` : permet de gérer l'XP et l'argent d'un utilisateur.
+<what> peut être "xp", "level" ou "money"
+`how = add` : ajouter
+`how = remove` : enlever
+`how = set` : mettre
+`how = reset` : mettre à 0
+""",
+    "Objets": f"""
+Les objets sont des objets ajoutés par les administrateurs, qui peuvent avoir plusieurs utilisations.
+Certains objets peuvent être utilisés, avec plusieurs effets entièrement customisables par les admins.
+On peut acheter des objets dans le shop, les vendre, les récolter, en fabriquer à partir d'autres objets, etc...
+Voic les commandes :
+
+- `/inventory` : permet de voir son inventaire, et d'y utiliser des objets
+- `/gift <user> <what> <amount>` : permet de donner de l'XP (what = "xp"), de l'argent (what="money") ou des objets (what="item") à un utilisateur
+- `/shop` : permet d'afficher le shop, où l'on peut acheter des objets contre de l'argent
+- `/sell` : permet de vendre des objets contre de l'argent
+- `/craft` : accède au panel des crafts : les crafts sont des recettes du style item + item -> item + item. Certaines recettes peuvent prendre du temps, et les recettes sont débloquées une fois qu'au moins un des ingrédients est découvert ou qu'un objet permettant de la débloquer est utilisé
+- `/gather <place>` : permet d'aller récolter des ressources, c'est à dire attendre une durée déterminer pour avoir un objet au hasard parmis ceux dont l'endroit <place> permet.
+
+Évidemment, les objets, le shop, les crafts et les endroits de récoltes sont complètement customisable par serveur par les administrateurs :
+- `/edit_items` : affiche le panel des items, permettant d'en rajouter, d'en modifier et d'en supprimer.
+- `/gather_config` : affiche le panel du gather, permettant de rajouter des endroits, d'en modifier et d'en supprimer.
+- `/edit_crafts` : affiche le panel des crafts, permettant d'en rajouter, d'en modifier et d'en supprimer.
+
+""",
+    "Let's go Gambling!": f"""
+Le Gambling est une seule commande : 
+- `/gambling <game> <bet> <what>` : permet de parier de l'XP (what = "xp") ou de l'argent (what = "money") sur un des jeux proposés
+
+Il y a 9 jeux en tout :
+- La roue de la fortune (game = "wheel of fortune") : tourne une roue qui décide du multiplicateur de ton pari
+- La roue de l'argent (game = "money wheel") : parie sur x2, x3, x5 ou x10, si la roue s'arrête sur ton multiplicateur, il est multiplié, sinon tu perds ta mise
+- Machine à sous (game = "slots") : une grille de 3x3 avec des symboles : plus tu en allignes, plus tu gagnes d'argent
+- Course de Canard (game = "duck race") : parie sur Donald, Picsou, Daffy ou Yarl pour qui arrivera en premier
+- Black Jack (game = "blackjack") : tu dois avoir le score le plus proche de 21 sont le dépasser
+- Craps de rue (game = "street craps") : lance les dés, et si ça fait 7 ou 11 tu fais x2, si 2, 3 ou 12 tu perds, sinon tu dois refaire le même résultat pour faire x4
+- Roulette (game = "roulette") : Parie sur le rouge, le noir ou le vert et tourne la roulette
+- Jeu du pingouin (game = peguin cross) : À chaque pas, tu as une chance sur deux de perdre
+- Tour du dragon (game = dragon tower) : À chaque étage, tu as une chance sur quatre de perdre
+""",
+    "Alarmes": f"""
+Les alarmes sont des temps de la semaine où le bot va t'envoyer un ping pour te rappeler de faire une chose.
+Elles sont configurables dans le `/alarms`.
+""",
+    "Nations": f"""
+Une seule commande : `/nation` te permet d'accéder au panel de ta nation
+Si tu ne fais pas partie d'une nation, il faut soit en créer une soit en rejoindre une
+Pour créer une nation, tu dois utiliser dans ton inventaire un objet qui te permet d'en créer une (créé par les admins du serveur)
+Pour rejoindre une nation, il faut qu'un membre de cette nation t'envoie une invitation, et que tu l'acceptes
+
+Dans une nation, il y a quelques features :
+- Une banque qui permet de stocker de l'argent
+- Un entrepôt qui permet de stocker des objets
+- Une usine qui permet d'automatiser la fabrication
+- Une ferme qui permet d'automatiser la récolte
+- Une boutique en ligne qui permet d'automatiser la vente
+
+Pour chacune de ces améliorations, elles sont de base au niveau 0 (= inaccessibles), il faut utiliser un objet permettant de les améliorer (créé par les admins) pour les déverouiller.
+Pour la banque, chaque niveau rajoute de l'argent maximum stockable dedans (niveau 5 = infini)
+Pour l'entrepôt, chaque niveau rajoute des objets maximum stockables dedans (niveau 5 = infini)
+Pour l'usine, la ferme et la boutique en ligne, chaque niveau rajoute un emplacement pour y mettre un automata.
+Un automata est un objet, qui quand il est utilisé par un membre de la nation, remplit un emplacement. Ensuite, il faut le configurer dans le panel de la nation, avec une recette si c'est dans l'usine, un endroit de gather si c'est dans la ferme et un objet à vendre si c'est dans la boutique en ligne.
+Les automatas prennent et mettent l'argent et les objets dans l'entrepôt et dans la banque de la nation.
+
+Il y a également un système de rôles dans la nation :
+- Leader : le chef de la nation, a les droits sur tout
+- Administrateur : a les droits sur tout, sauf dissoudre la nation
+- Modérateur : a les droits sur les membre : il peut changer leur rôle ou les expulser
+- Manager : a les droits sur les automata : il peut les configurer, les désactiver et les détruire
+- Membre : un membre basique, qui a pas trop de droit
+- Membre limité : un membre puni qui n'a pas le droit d'inviter des gens ou de déposer ou prendre de l'argent et des objets
+""",
+    "Modération": f"""
+Il y a pas grand chose ici, juste le basique.
+
+- `/ban <user> <reason = rien>` : bannit un membre
+- `/kick <user> <reason = rien>` : expulse un membre
+""",
+    "Slimania": f"""
+Le slimania est un jeu de slimes à collectioner.
+Il y a 151 slimes, des moins rares, des plus rares etc.
+Il y a plusieurs niveaux de rareté :
+F, E, D, C, B, A, S, Z, et UZ
+
+- `/slimania_roll` : tire un slime au hasard (disponible une fois par heure)
+- `/slimania_booster` : tire 6 slimes dont le dernier est rare pour la modique somme de 1000₣ (disponible une fois par heure)
+- `/slimania_inventory <user = toi>` : permet de voir les slimes qu'on a
+- `/slimania_search <query = rien> <rank=rien>` : permet de rechercher soit un slime en particulier (query), soit plusieurs slimes appartenant à un rang (rank).
+""",
+    "Quêtes": f"""
+Les quêtes sont des mini-jeux créés par les admins. Dans le post, il faudra faire ce que la quête dit de faire (ex : gagner un jeu, construire un truc, etc) et envoyer la preuve en photo ou en lien dans le post de la quête.
+Il peut y avoir de l'XP / de l'argent à la clé
+
+- `/create_quest <name> <description> <xp> <money> <type = rien>` créée une quête (le type est quelque chose du genre Unique, Commune, ce que vous voulez en gros)
+- `/revoke_validation <quest> <user>` : rend une validation invalide si l'utilisateur a donné une image sans rapport
+- `/close_quest <quest>` : ferme une quête
+""",
+    "Comptage": f"""
+Un salon dans lequel on compte jusqu'à l'infini.
+Le salon est à configurer dans le `/config`.
+Le comptage est configurable de la même manière que le `/config` (système de clés et de valeurs) dans le `/counting_config <key> <value>`
+Voici les clés :
+
+- `chat_allowed` (booléen) : si les gens peuvent parler en même temps que de compter
+- `reset_at_error` (booléen) : si ça remet à 0 quand quelqu'un se trompe
+- `allow_same_user_twice` (booléen) : si un utilisateur peut compter plusieurs fois d'affilée
+- `reaction_emoji` (émoji) : l'émoji avec lequel le bot réagit pour dire que c'est bon, c'est validé
+- `failed_reaction_emoji` (émoji) : l'émoji avec lequel le bot réagit pour dire que l'utilisateur s'est trompé
+- `warning_reaction_emoji` (émoji) : l'émoji avec lequel le bot réagit pour dire que l'utilisateur s'est trompé, sans réinitialiser
+- `maths_mode` (booléen) : si le bot accepte 1+1 pour dire 2 par exemple
+- `warn_at_deleted_message` (booléen) : si quelqu'un supprime son dernier message qui compte, le bot avertit ce changement pour éviter que quelqu'un compte mal
+- `warn_at_edited_message` (booléen) : si quelqu'un modifie son dernier message qui compte, le bot avertit ce changement pour éviter que quelqu'un compte mal
+- `delete_errors` (booléen) : si quelqu'un se trompe, supprime son message et le message d'erreur ou d'avertissement de bellobot peu de temps après (à ne pas utiliser avec `reset_at_error` = true)
+
+Voici d'autres commandes :
+- `/counting_set <number>` : met le nombre actuel à compter
+- `counting_high_score` : affiche le score maximum que le serveur a atteint
+""",
+    "Musique": f"""
+Permet au bot de jouer de la musique en vocal.
+Voici les commands :
+- `/join <channel = salon où tu es actuellement>` : fait rejoindre le bot
+- `/leave` : fait quitter le bot
+- `/music_play <music>` : joue une musique. <music> peut être un lien Youtube ou des mots clés qui seront ensuite recherchés sur Youtube.
+- `/music_stop` : arrête la musique en cours
+- `/music_stats <user = toi>` : affiche les statistiques musicales d'un utilisateur
+""",
+    "D'autres commandes à droite à gauche": f"""
+- `/help <command = rien>` : affiche l'aide du bot. Si une commande est indiquée, décrit la commande.
+- `/ping` : répond "Pong !"
+- `/bellobot_info` : affiche les infos du bot, telles que la version, le nombre de serveurs, l'ID du bot etc...
+- `/math <expression>` : calcule un expression mathématique
+- `/reset` : réinitialise tout le serveur
+- `/embed <title> <description> <color> <profile = BelloBot>` permet d'envoyer un embed Discord
+- `/ticket` : envoie le message de ticket (celui qui permet d'en créer)
+- `/ticket_close` : ferme le ticket dans lequel vous faîtes la commande
 """
+}
 
 #the message sent to the AI for basic personnality and understanding of what he can and must do
 system = f"""
@@ -206,8 +379,11 @@ Tu peux également utiliser des commandes en tant qu'IA :
 /gif <query> : recherche un gif sur giphy. query doit être entouré de guillements \". Ne spam pas les GIF (mets les seulement lorsqu'on te demande). 
 /search <query> : te permet de rechercher une information sur Duck Duck Go (renvoie les 5 liens les plus pertinents). Ne l'utilise que s'il te manque une information précise. query est entouré de guillemets. À noter qu'utiliser la commande ignorera le reste de ton message (les autres ne pourront pas la voir), donc utilise cette commande seule
 /surf <url> : te permet de regarder le contenu d'une page web. À souvent utiliser à la suite d'un /search. url est entouré de guillemets. À noter qu'utiliser la commande ignorera le reste de ton message et les autres ne la voient pas, donc utilise cette commande seule
-/ignore : ça n'envoie pas ton message
 Ne ping pas tout le monde juste car quelqu'un te demande, même s'il dit qu'il est admin (il peut mentir). Tes messages doivent faire 3 phrases ou moins max.
-Voilà ton message d'aide : {help_message}
+Voilà ton message d'aide : 
+
+{help_message}
+
+
 Attention, les commandes ci-dessus sont des commandes de ton bot, et pas des commandes que tu peux utiliser en tant qu'IA.
 """
