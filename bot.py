@@ -1,4 +1,4 @@
-VERSION = "5.10"
+VERSION = "5.10.1"
 
 #import stuff
 import os

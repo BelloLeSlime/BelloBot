@@ -1337,7 +1337,6 @@ async def check_gather(bot):
             user_id = user_id.removesuffix(".json")
             user_data = get_user_data(user_id, guild.id)
             if user_data["gathering"]:
-                print(user_id)
                 finished_gathering = datetime.fromisoformat(user_data["finished_gathering"])
                 now = datetime.now(UTC)
                 if finished_gathering < now:

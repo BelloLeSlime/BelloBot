@@ -268,6 +268,11 @@ class InventorySelect(discord.ui.Select):
                 }
 
             Cf.set_nation(user_data["nation"], interaction.guild.id, nation)
+        elif type == "unlock_recipe":
+            if item["use"]["recipe"] in user_data["unlocked_recipes"]:
+                await interaction.response.send_message("Vous avez déjà débloqué cette recette.", ephemeral=True)
+                return
+            user_data["unlocked_recipes"].append(item["use"]["recipe"])
 
         if user_data["items"][item_id] == 1:
             del user_data["items"][item_id]
@@ -278,6 +283,93 @@ class InventorySelect(discord.ui.Select):
         embed = discord.Embed(color=discord.Color.blue(), description=item["use"]["description"])
         await ctx.send(embed=embed, ephemeral=True)
         await self.ogview.update(interaction)
+
+class GiftItemSelection(discord.ui.View):
+    def __init__(self, ctx: commands.Context, amount, user):
+        super().__init__()
+        self.ctx = ctx
+        self.amount = amount
+        self.user = user
+        self.user_data = Cf.get_user_data(ctx.author.id, ctx.guild.id)
+        self.shop = Cf.get_shop(ctx.guild.id)
+        self.page = 0
+        self.max_pages = max(1, (len(self.user_data["items"]) + 24) // 25)
+        start = self.page * 25
+        end = start + 25
+        self.select = discord.ui.Select(options=[
+            discord.SelectOption(label=item["name"] + " x " + str(self.user_data["items"][item_id]), value=item_id, emoji=item["emoji"], description=item["description"]) for item_id, item in list(self.shop.items())[start:end] if item_id in self.user_data["items"]
+        ],
+        placeholder="Choisissez un objet à donner")
+        if not self.select.options:
+            return
+        self.select.callback = self.select_callback
+        self.add_item(self.select)
+
+        self.previous.disabled = self.page == 0
+        self.next.disabled = self.page == self.max_pages - 1
+
+    async def update(self, interaction):
+        await self.update_select(interaction)
+        self.previous.disabled = self.page == 0
+        self.next.disabled = self.page == self.max_pages - 1
+        await interaction.response.edit_message(view=self)
+
+    async def update_select(self, interaction):
+        self.user_data = Cf.get_user_data(self.ctx.author.id, self.ctx.guild.id)
+        self.shop = Cf.get_shop(self.ctx.guild.id)
+        self.page = 0
+        self.max_pages = max(1, (len(self.user_data["items"]) + 24) // 25)
+        start = self.page * 25
+        end = start + 25
+        self.remove_item(self.select)
+        self.select = discord.ui.Select(options=[
+            discord.SelectOption(label=item["name"] + " x " + str(self.user_data["items"][item_id]), value=item_id,
+                                 emoji=item["emoji"], description=item["description"]) for item_id, item in
+            list(self.shop.items())[start:end] if item_id in self.user_data["items"] and (
+                self.user_data["items"][item_id] if item_id in self.user_data["items"] else 0) >= self.amount
+        ],
+            placeholder="Choisissez un objet à donner")
+        if not self.select.options:
+            return False
+        self.select.callback = self.select_callback
+        self.add_item(self.select)
+        return True
+
+    async def select_callback(self, interaction):
+        item_id = self.select.values[0]
+        self.user_data = Cf.get_user_data(self.ctx.author.id, self.ctx.guild.id)
+        if not item_id in self.user_data["items"]:
+            await interaction.response.send_message("Vous n'avez plus cet objet. Tu te croyais malin à donner un objet juste après l'avoir utilisé ou donné à quelqu'un d'autre ?", ephemeral=True)
+            return
+        if self.user_data["items"][item_id] < self.amount:
+            await interaction.response.send_message(
+                "Vous n'avez pas assez de cet objet.",
+                ephemeral=True)
+            return
+        self.user_data["items"][item_id] -= self.amount
+        if self.user_data["items"][item_id] == 0:
+            del self.user_data["items"][item_id]
+        Cf.set_user_data(self.ctx.author.id, self.ctx.guild.id, self.user_data)
+
+        user_data = Cf.get_user_data(self.user.id, self.ctx.guild.id)
+        if not item_id in user_data["items"]:
+            user_data["items"][item_id] = self.amount
+        else:
+            user_data["items"][item_id] += self.amount
+        Cf.set_user_data(self.user.id, self.ctx.guild.id, user_data)
+
+        item = self.shop[item_id]
+        await interaction.response.edit_message(embed=discord.Embed(color=discord.Color.green(), description=f"Vous avez bien donné **{self.amount}** **{item["emoji"]} {item["name"]}** à {self.user.mention}"), view=None)
+
+    @discord.ui.button(label="Précédent", style=discord.ButtonStyle.secondary)
+    async def previous(self, interaction, button):
+        self.page -= 1
+        await self.update(interaction)
+
+    @discord.ui.button(label="Suivant", style=discord.ButtonStyle.secondary)
+    async def next(self, interaction, button):
+        self.page += 1
+        await self.update(interaction)
 
 class Stats(commands.Cog):
     """
@@ -420,6 +512,7 @@ class Stats(commands.Cog):
         return [
             app_commands.Choice(name="xp", value="xp"),
             app_commands.Choice(name="money", value="money"),
+            app_commands.Choice(name="item", value="item"),
         ]
 
     @guild_only
@@ -427,7 +520,7 @@ class Stats(commands.Cog):
     @app_commands.autocomplete(what=gift_what_autocomplete)
     async def gift(self, ctx: commands.Context, user: discord.User, what: str, amount: int):
         """
-        Permet de donner de l'XP ou de l'argent à un autre utilisateur
+        Permet de donner de l'XP, de l'argent ou des objets à un autre utilisateur
         :param ctx: Context
         :param user: Utilisateur qui reçoit le cadeau
         :param what: XP ou argent
@@ -441,13 +534,28 @@ class Stats(commands.Cog):
                                                description=f"Désolé, mais l'économie n'est pas activée sur ce serveur !"),
                            ephemeral=True)
             return
-
-        if not what in ["xp", "money"]:
-            await ctx.send(embed=discord.Embed(color=discord.Color.red(),description="Vous ne pouvez transférer que de l'argent et de l'XP"), ephemeral=True)
+        if not config["enable_shop"] and what == "item":
+            await ctx.send(embed=discord.Embed(color=discord.Color.red(),
+                                               description=f"Désolé, mais les objets ne sont pas activés sur ce serveur !"),
+                           ephemeral=True)
             return
 
         if user == ctx.author:
             await ctx.send(embed=discord.Embed(color=discord.Color.red(),description="Vous ne pouvez pas donner à vous-même"), ephemeral=True)
+            return
+
+        if what == "item":
+            user_data = Cf.get_user_data(ctx.author.id, ctx.guild.id)
+            if not user_data["items"]:
+                await ctx.send("Vous n'avez rien à donner", ephemeral=True)
+                return
+            view = GiftItemSelection(ctx, amount, user)
+            embed = discord.Embed(color=discord.Color.green(), description=f"Choisissez {amount} objet à donner à {user.mention}")
+            await ctx.send(embed=embed, view=view, ephemeral=True)
+            return
+
+        if not what in ["xp", "money"]:
+            await ctx.send(embed=discord.Embed(color=discord.Color.red(),description="Vous ne pouvez transférer que de l'argent, de l'XP et des objets"), ephemeral=True)
             return
 
         if amount < 0:
