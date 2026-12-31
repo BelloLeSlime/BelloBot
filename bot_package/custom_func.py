@@ -153,7 +153,7 @@ async def ask_ai(prompt: str, user: str|None = None, guild: int|None = None, no_
         return answer
 
 
-async def ask(prompt: str, config: str, history: list):
+def ask(prompt: str, config: str, history: list):
     chat = client.chats.create(
         model=model,
         config=GenerateContentConfig(
@@ -1580,7 +1580,7 @@ async def ai_process(bot: commands.Bot, message: discord.Message):
                 error_count = 0
                 while True:
                     try:
-                        answer = await ask(
+                        answer = ask(
                             prompt=prompt,
                             config=get_ai_config(message.guild, profile),
                             history=messages[profile] + new_messages,
@@ -1782,7 +1782,10 @@ async def polls_process(bot, message):
 
         add_message(message.guild.id, message.author.id, prompt, message.channel.name, datetime.now().isoformat())
 
-        ai_answer = await ask_ai(prompt, message.author.display_name, message.guild.id, bot=bot)
+        try:
+            ai_answer = ask(prompt, get_ai_config(message.guild, "BelloBot"), get_messages(bot, message.guild.id, "BelloBot"))
+        except errors.ServerError:
+            return
         try:
             await thread.send(ai_answer)
         except discord.HTTPException:
@@ -1833,7 +1836,7 @@ async def dm_process(bot, message: discord.Message):
         error_count = 0
         while True:
             try:
-                answer = await ask(
+                answer = ask(
                     prompt=prompt,
                     config=get_dm_ai_config(),
                     history=messages + new_messages,
@@ -2169,7 +2172,7 @@ async def on_message(bot, message: discord.Message):
 
     await polls_process(bot, message) #answers to polls
 
-    await quests_process(bot, message)
+    await quests_process(bot, message) #processes quests validations
 
 async def on_message_edit(bot, before: discord.Message, after: discord.Message):
     if after.guild:

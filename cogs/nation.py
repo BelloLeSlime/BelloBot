@@ -4,6 +4,7 @@ from discord.ext import commands
 import bot_package.custom_func as Cf
 from bot_package.data import flamcoin_symbol, automatic_message
 from urllib.parse import urlparse
+from datetime import datetime, UTC
 
 def is_valid_url(url: str) -> bool:
     if len(url) > 2048 or any(c.isspace() for c in url):
@@ -301,6 +302,24 @@ def get_role(nation, user_id):
                 return member["role"]
     return None
 
+class ProfileSelection(discord.ui.View):
+    def __init__(self, guild_id, callback_func):
+        super().__init__()
+        self.callback_func = callback_func
+
+        profiles = Cf.get_profiles(guild_id)
+        self.select = discord.ui.Select(
+            options=[
+                discord.SelectOption(label=profile, value=profile) for profile in profiles
+            ],
+            placeholder="Choisissez un profil"
+        )
+        self.select.callback = self.callback
+        self.add_item(self.select)
+
+    async def callback(self, interaction):
+        await self.callback_func(interaction, self.select.values[0])
+
 class InviteAnswer(discord.ui.View):
     def __init__(self, nation_id, inviter_id, target_id):
         super().__init__(timeout=300)
@@ -340,8 +359,9 @@ class InviteAnswer(discord.ui.View):
         await self.close(interaction, f"<@{self.target_id}> a refusé l'invitation.")
 
 class InviteView(discord.ui.View):
-    def __init__(self, nation_id, callback_func):
+    def __init__(self, bot, nation_id, callback_func):
         super().__init__()
+        self.bot = bot
         self.nation_id = nation_id
         self.callback_func = callback_func
 
@@ -362,9 +382,101 @@ class InviteView(discord.ui.View):
             await interaction.response.send_message(error, ephemeral=True)
             return
 
-        embed = discord.Embed(color=nation["color"], description=f"{interaction.user.mention} t'invite à rejoindre **{nation['name']}**")
+        if target == self.bot.user:
+            user_data = Cf.get_user_data(target.id, guild_id)
+            await interaction.response.defer()
+            answer = None
+            for i in range(5):
+                try:
+                    answer = Cf.ask(f"{interaction.user.display_name} t'invite à rejoindre **{nation['name']}**. Veux-tu rejoindre la nation ? Répond avec \"oui\" ou \"non\" UNIQUEMENT. Tu ne peux pas utiliser de commandes pour ce message précis.", Cf.get_ai_config(interaction.guild, "BelloBot"), Cf.get_messages(self.bot, interaction.guild_id))
+                except Cf.errors.ServerError:
+                    continue
+            if not answer:
+                await interaction.followup.send("BelloBot n'a pas pu répondre", ephemeral=True)
+                return
+            if "oui" in answer:
+                await interaction.followup.send("BelloBot a accepté l'invitation", ephemeral=True)
+                user_data["nation"] = self.nation_id
+                nation["members"].append({"id": target.id, "role": "member"})
+                Cf.set_nation(self.nation_id, guild_id, nation)
+                Cf.set_user_data(target.id, guild_id, user_data)
+                Cf.add_message(
+                    guild_id,
+                    0,
+                    f"{interaction.user.display_name} a invité BelloBot à rejoindre {nation['name']}. Il a accepté.",
+                    interaction.channel.name,
+                    datetime.now(UTC).isoformat()
+                )
+            else:
+                await interaction.followup.send("BelloBot a refusé l'invitation", ephemeral=True)
+                Cf.add_message(
+                    guild_id,
+                    0,
+                    f"{interaction.user.display_name} a invité BelloBot à rejoindre {nation['name']}. Il a accepté.",
+                    interaction.channel.name,
+                    datetime.now(UTC).isoformat()
+                )
+            return
+
+        embed = discord.Embed(color=nation["color"], title="Invitation dans une nation", description=f"{interaction.user.mention} t'invite à rejoindre **{nation['name']}**")
         view = InviteAnswer(self.nation_id, interaction.user.id, target.id)
         await interaction.response.send_message(target.mention, embed=embed, view=view)
+
+    async def invite_profile_callback(self, interaction, profile):
+        guild_id = interaction.guild_id
+
+        profiles = Cf.get_profiles(guild_id)
+        main_webhook_id = profiles[profile]["main_webhook_id"]
+
+        user_data = Cf.get_user_data(main_webhook_id, guild_id)
+        if user_data["nation"]:
+            await interaction.response.send_message(f"{profile} est déjà dans une nation", ephemeral=True)
+            return
+        nation = Cf.get_nation(self.nation_id, guild_id)
+        await interaction.response.defer()
+        answer = None
+        for i in range(5):
+            try:
+                answer = Cf.ask(
+                    f"{interaction.user.display_name} t'invite à rejoindre {nation['name']}. Veux-tu rejoindre la nation ? Répond avec \"oui\" ou \"non\" UNIQUEMENT. Tu ne peux pas utiliser de commandes pour ce message précis.",
+                    Cf.get_ai_config(interaction.guild, profile), Cf.get_messages(self.bot, interaction.guild_id))
+            except Cf.errors.ServerError:
+                continue
+        if not answer:
+            await interaction.followup.send(f"{profile} n'a pas pu répondre", ephemeral=True)
+            return
+        if "oui" in answer:
+            await interaction.followup.send(f"{profile} a accepté l'invitation", ephemeral=True)
+            user_data["nation"] = self.nation_id
+            nation["members"].append({"id": main_webhook_id, "role": "member"})
+            Cf.set_nation(self.nation_id, guild_id, nation)
+            Cf.set_user_data(main_webhook_id, guild_id, user_data)
+            Cf.add_message(
+                guild_id,
+                0,
+                f"{interaction.user.display_name} a invité {profile} à rejoindre {nation['name']}. Il a accepté.",
+                interaction.channel.name,
+                datetime.now(UTC).isoformat()
+            )
+        else:
+            await interaction.followup.send(f"{profile} a refusé l'invitation", ephemeral=True)
+            Cf.add_message(
+                guild_id,
+                0,
+                f"{interaction.user.display_name} a invité {profile} à rejoindre {nation['name']}. Il a refusé.",
+                interaction.channel.name,
+                datetime.now(UTC).isoformat()
+            )
+
+    @discord.ui.button(label="Inviter un profil", style=discord.ButtonStyle.green)
+    async def invite_profile(self, interaction, button):
+        profiles = Cf.get_profiles(interaction.guild.id)
+        if not profiles:
+            await interaction.response.send_message("Il n'y a pas de profil sur ce serveur", ephemeral=True)
+            return
+        view = ProfileSelection(interaction.guild.id, self.invite_profile_callback)
+        embed = discord.Embed(color=discord.Color.blue(), description="Choisissez un profil à inviter")
+        await interaction.response.edit_message(view=view, embed=embed)
 
     @discord.ui.button(label="Retour", style=discord.ButtonStyle.secondary)
     async def back(self, interaction, button):
@@ -1263,8 +1375,9 @@ class NationSettings(discord.ui.View):
         await self.callback_func(interaction)
 
 class NationPanel(discord.ui.View):
-    def __init__(self, ctx):
+    def __init__(self, bot, ctx):
         super().__init__()
+        self.bot = bot
         self.ctx = ctx
         self.user_data = Cf.get_user_data(self.ctx.author.id, self.ctx.guild.id)
         self.nation_id = self.user_data["nation"]
@@ -1334,7 +1447,7 @@ class NationPanel(discord.ui.View):
 
     @discord.ui.button(label="Inviter un membre", style=discord.ButtonStyle.green)
     async def invite_member_button(self, interaction, button):
-        view = InviteView(self.nation_id, self.update)
+        view = InviteView(self.bot, self.nation_id, self.update)
         embed = discord.Embed(color=self.nation["color"], description="Qui voulez-vous inviter ?")
         await interaction.response.edit_message(view=view, embed=embed)
 
@@ -1412,50 +1525,10 @@ class Nation(commands.Cog):
             await ctx.send(embed=discord.Embed(color=discord.Color.red(), description=f"Vous n'êtes dans aucune nation. Créez une nation ou rejoignez-en une."), ephemeral=True)
             return
 
-        view = NationPanel(ctx)
+        view = NationPanel(self.bot, ctx)
         embed = view.create_embed()
         await ctx.send(view=view, embed=embed, ephemeral=True)
 
+
 async def setup(bot):
     await bot.add_cog(Nation(bot))
-
-"""nation = {
-    "name": "Nation",
-    "icon_url": "https://slimepunk.fr/img/icon.png",
-    "color": 0xff0000,
-    "members": [],
-    "upgrades": {
-        "bank": 0,
-        "warehouse": 0,
-        "factory": 0,
-        "farm": 0,
-        "online_shop": 0
-    },
-    "money": 0,
-    "items": {},
-    "automation": {
-        "factory": {
-            "1": {
-                "automata": "5",
-                "craft": "8",
-                "crafting": "isoformat",
-                "state": "ready"
-            }
-        },
-        "farm": {
-            "1": {
-                "automata": "6",
-                "place": "7",
-                "gathering": "isoformat",
-                "state": "ready"
-            }
-        },
-        "online_shop": {
-            "1": {
-                "automata": "7",
-                "item": "9",
-                "state": "ready"
-            }
-        }
-    }
-}"""
