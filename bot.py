@@ -1,4 +1,4 @@
-VERSION = "5.10.2"
+VERSION = "6"
 
 #import stuff
 import os
@@ -13,6 +13,7 @@ from discord.ext import tasks
 
 #load dotenv
 from dotenv import load_dotenv
+
 load_dotenv()
 token = os.getenv('DISCORD_TOKEN')
 
@@ -140,6 +141,16 @@ class Bot(commands.Bot):
                     embed = discord.Embed(title=f"Ticket", color=discord.Color.green(),description=f"Fermer le ticket")
                     await channel.send(embed=embed, view=Tm.TicketClose())
 
+
+        #Updates the list of commands the AI can or can't use
+        default_ai_commands = Cf.read_json(f"files/ai_commands/default.json")
+        ai_commands = default_ai_commands.copy()
+        for command in self.all_commands:
+            if not command in ai_commands:
+                self.logger.warning(f"New command detected: {command}. Making it not usable by the AI by default. Make it usable in files/ai_commands/default.json.")
+                ai_commands[command] = False
+        if default_ai_commands != ai_commands:
+            Cf.write_json(ai_commands, f"files/ai_commands/default.json")
 
     @tasks.loop(seconds=30)
     async def status_task(self):

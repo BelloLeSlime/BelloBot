@@ -184,7 +184,7 @@ class Admin(commands.Cog):
                            ephemeral=True)
             return
 
-        for file in os.listdir("./files/user_info/{interaction.guild.id}/"):
+        for file in os.listdir(f"./files/user_info/{ctx.guild.id}/"):
             Cf.set_user_data(int(file.removesuffix(".json")), ctx.guild.id, Cf.read_json("files/user_info/default.json"))
 
         Cf.set_nations(ctx.guild.id, {})
