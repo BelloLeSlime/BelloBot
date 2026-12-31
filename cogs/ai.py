@@ -171,7 +171,7 @@ class Ai(commands.Cog):
         async with ctx.channel.typing():
             while True:
                 try:
-                    answer = await Cf.ask(
+                    answer = Cf.ask(
                         prompt=prompt,
                         config=Cf.get_ai_config(ctx.guild, profile),
                         history=messages + new_messages,
