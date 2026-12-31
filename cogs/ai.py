@@ -8,13 +8,114 @@ import asyncio
 from datetime import datetime
 from google.genai import errors
 
-
 async def profile_autocomplete(interaction: discord.Interaction, current: str):
     return [app_commands.Choice(name=profile, value=profile) for profile in Cf.get_profiles(interaction.guild.id)]
 
-
 async def profile_plus_bellobot_autocomplete(interaction: discord.Interaction, current: str):
     return [app_commands.Choice(name="BelloBot", value="BelloBot")]+[app_commands.Choice(name=profile, value=profile) for profile in Cf.get_profiles(interaction.guild.id)]
+
+locked_commands = [
+    "shutdown",
+    "restart",
+    "update",
+    "get_logs",
+    "clear_logs",
+    "get_error",
+    "get_last_error",
+    "get_file",
+    "slimania_add",
+    "alarm"
+]
+
+warning_commands = [
+    "reset",
+    "ban",
+    "kick",
+    "remembers",
+    "edit_crafts",
+    "gather_config",
+    "edit_items",
+    "stats_mod"
+]
+
+strong_warning_commands = [
+    "manage_ai_commands",
+]
+
+class ManageAiCommands(discord.ui.View):
+    def __init__(self, bot, ctx):
+        super().__init__()
+        self.bot = bot
+        self.ctx = ctx
+
+        self.ai_commands = Cf.get_ai_command_permissions(ctx.guild.id)
+
+        self.page = 0
+        self.max_pages = max(1, (len(self.ai_commands) + 24) // 25)
+
+
+        start = self.page * 25
+        end = start + 25
+        self.select = discord.ui.Select(
+            options=[
+                discord.SelectOption(label=f"/{command}", value=command) for command in list(self.ai_commands.keys())[start:end]
+            ],
+            placeholder="Choisissez une commande à activer/désactiver"
+        )
+        self.select.callback = self.toggle_command
+        self.add_item(self.select)
+
+        self.previous.disabled = self.page == 0
+        self.next.disabled = self.page == self.max_pages - 1
+
+    async def toggle_command(self, interaction):
+        command = self.select.values[0]
+        if command in locked_commands:
+            await interaction.response.send_message("Cette commande est verrouillée", ephemeral=True)
+            return
+        self.ai_commands[command] = not self.ai_commands[command]
+        Cf.set_ai_command_permissions(self.ctx.guild.id, self.ai_commands)
+        await self.update(interaction)
+
+    async def update(self, interaction):
+        self.remove_item(self.select)
+        start = self.page * 25
+        end = start + 25
+        self.select = discord.ui.Select(
+            options=[
+                discord.SelectOption(label=f"/{command}", value=command) for command in
+                list(self.ai_commands.keys())[start:end]
+            ],
+            placeholder="Choisissez une commande à activer/désactiver"
+        )
+        self.select.callback = self.toggle_command
+        self.add_item(self.select)
+
+        self.previous.disabled = self.page == 0
+        self.next.disabled = self.page == self.max_pages - 1
+
+        await interaction.response.edit_message(embed=self.create_embed(), view=self)
+
+    def create_embed(self):
+        embed = discord.Embed(color=discord.Color.blurple(), title="Gérer les commandes utilisables par l'IA du bot", description="Liste des commandes que l'IA de BelloBot peut utiliser :\n\n")
+
+        start = self.page * 25
+        end = start + 25
+        for command, active in list(self.ai_commands.items())[start:end]:
+            embed.description += f"- `/{command}` : {"✅ Activée" if active else "❌ Désactivée" if not command in locked_commands else "🔒 Bloquée"}{"\n> Déconseillée" if command in warning_commands else "\n> Fortement déconseillée" if command in strong_warning_commands else ""}\n\n"
+        embed.set_footer(text=f"Page {self.page+1}/{self.max_pages} - {len(self.ai_commands)} commandes")
+
+        return embed
+
+    @discord.ui.button(label="Précédent", style=discord.ButtonStyle.secondary)
+    async def previous(self, interaction, button):
+        self.page -= 1
+        await self.update(interaction)
+
+    @discord.ui.button(label="Suivant", style=discord.ButtonStyle.secondary)
+    async def next(self, interaction, button):
+        self.page += 1
+        await self.update(interaction)
 
 
 class Ai(commands.Cog):
@@ -43,59 +144,165 @@ class Ai(commands.Cog):
                            ephemeral=True)
             return
 
+        if not ctx.guild in self.bot.guilds:
+            await ctx.send(embed=discord.Embed(color=discord.Color.red(), description="Désolé, ce n'est pas encore possible de me parler dans un serveur où je ne suis pas !"), ephemeral=True)
+            return
+
+        await ctx.defer()
+
         usernames = Cf.read_json("files/usernames.json")
         usernames[str(ctx.author.id)] = ctx.author.display_name
         Cf.write_json(usernames, "files/usernames.json")
 
-        profiles = Cf.get_profiles(ctx.guild.id)
-
         content = prompt
-        try:
-            answer = await Cf.ask_ai(
-                f"({ctx.author.display_name} dans {ctx.channel.name} à {datetime.now().strftime("%d/%m/%Y/ %H:%M:%S")}) {content}",
-                ctx.author.display_name,
-                ctx.guild.id,
-                emojis=await ctx.guild.fetch_emojis(),
-                guild_name=ctx.guild.name,
-                guild_description=ctx.guild.description,
-                bot=self.bot,
-                usernames=usernames,
-                profile=profile
-            )
-            to_send = await Cf.parse_text(
-                self.bot,
-                answer,
-                ctx,
-                False,
-                profile
-            )
-            if profile == "BelloBot":
-                await ctx.send(to_send)
-            else:
-                profile_data = profiles[profile]
-                await Cf.send_as_profile(
-                    name=profile,
-                    pp_url=profile_data["pp_url"],
-                    guild_id=ctx.guild.id,
-                    content=to_send,
-                    bot=self.bot,
-                    channel_id=ctx.channel.id,
-                )
-                await ctx.send(f"{profile} vous a répondu", ephemeral=True)
-        except errors.ServerError:
-            await ctx.send(
-                f"{automatic_message}Désolé, mais le serveur de Google peine "
-                "en ce moment, ou il n'y a plus de crédits. "
-                "Veuillez réessayer plus tard !", ephemeral=True
-            )
+        profiles = Cf.get_profiles(ctx.guild.id)
+        messages = Cf.get_messages(self.bot, ctx.guild.id, profile)
+        new_messages = []
+        new_messages_raw = []
+        if profile != "BelloBot":
+            profile_data = profiles[profile]
 
-        Cf.add_message(
-            ctx.guild.id,
-            ctx.author.id,
-            content,
-            ctx.channel.name,
-            datetime.now().isoformat()
-        )
+        prompt = f"({ctx.author.display_name} dans {ctx.channel.name} à {datetime.now().strftime("%d/%m/%Y/ %H:%M:%S")}) {content}"
+        ctn = content
+        author_id = ctx.author.id
+        view = None
+        modal = None
+        error_count = 0
+        async with ctx.channel.typing():
+            while True:
+                try:
+                    answer = await Cf.ask(
+                        prompt=prompt,
+                        config=Cf.get_ai_config(ctx.guild, profile),
+                        history=messages + new_messages,
+                    )
+                    error_count = 0
+                    to_send = await Cf.parse_text(answer)
+                    new_messages = Cf.add_message_to_list(
+                        self.bot,
+                        new_messages,
+                        ctx.guild.id,
+                        author_id,
+                        ctn,
+                        ctx.channel.name,
+                        datetime.now().isoformat(),
+                        profile
+                    )
+                    new_messages_raw.append((
+                        author_id,
+                        ctn,
+                        datetime.now().isoformat()
+                    ))
+                    if profile == "BelloBot":
+                        new_messages = Cf.add_message_to_list(
+                            self.bot,
+                            new_messages,
+                            ctx.guild.id,
+                            self.bot.user.id,
+                            answer,
+                            ctx.channel.name,
+                            datetime.now().isoformat(),
+                            profile
+                        )
+                        new_messages_raw.append((
+                            self.bot.user.id,
+                            answer,
+                            datetime.now().isoformat()
+                        ))
+                    else:
+                        webhook_id = profile_data["webhook_id"].get(str(ctx.channel.id))
+                        if not webhook_id:
+                            webhook_id = profile_data["main_webhook_id"]
+                        new_messages = Cf.add_message_to_list(
+                            self.bot,
+                            new_messages,
+                            ctx.guild.id,
+                            webhook_id,
+                            answer,
+                            ctx.channel.name,
+                            datetime.now().isoformat(),
+                            profile
+                        )
+                        new_messages_raw.append((
+                            webhook_id,
+                            answer,
+                            datetime.now().isoformat()
+                        ))
+                    if to_send.strip():
+                        if profile == "BelloBot":
+                            await ctx.send(to_send)
+                        else:
+                            await Cf.send_as_profile(
+                                name=profile,
+                                pp_url=profile_data["pp_url"],
+                                guild_id=ctx.guild.id,
+                                content=to_send,
+                                bot=self.bot,
+                                channel_id=ctx.channel.id,
+                            )
+
+                    result, view, modal = await Cf.execute_commands(self.bot, answer, ctx, profile, view, modal)
+                    if not result:
+                        break
+                    prompt = ""
+                    for res in result:
+                        prompt += res + "\n\n"
+                    ctn = prompt
+                    author_id = 0
+
+                except errors.ServerError:
+                    error_count += 1
+                    if error_count >= 5:
+                        new_messages = Cf.add_message_to_list(
+                            self.bot,
+                            new_messages,
+                            ctx.guild.id,
+                            author_id,
+                            ctn,
+                            ctx.channel.name,
+                            datetime.now().isoformat(),
+                            profile
+                        )
+                        new_messages_raw.append((
+                            author_id,
+                            ctn,
+                            datetime.now().isoformat()
+                        ))
+                        new_messages = Cf.add_message_to_list(
+                            self.bot,
+                            new_messages,
+                            ctx.guild.id,
+                            0,
+                            "Le serveur de Google peine en ce moment, ou il n'y a plus de crédits : tu n'a pas pu répondre.",
+                            ctx.channel.name,
+                            datetime.now().isoformat(),
+                            profile
+                        )
+                        new_messages_raw.append((
+                            0,
+                            "Le serveur de Google peine en ce moment, ou il n'y a plus de crédits : tu n'a pas pu répondre.",
+                            datetime.now().isoformat()
+                        ))
+                        await ctx.channel.send(
+                            f"{automatic_message}Désolé, mais le serveur de Google peine "
+                            "en ce moment, ou il n'y a plus de crédits. "
+                            "Veuillez réessayer plus tard !"
+                        )
+                        break
+                    continue
+
+        for j, message_raw in enumerate(new_messages_raw):
+            author = message_raw[0]
+            content = message_raw[1]
+            date = message_raw[2]
+            Cf.add_message(
+                ctx.guild.id,
+                author,
+                content,
+                ctx.channel.name,
+                date
+            )
+        new_messages_raw.clear()
 
     @guild_only
     @commands.hybrid_command(name="vote_reset_memory")
@@ -253,10 +460,6 @@ class Ai(commands.Cog):
         :return:
         """
         await ctx.defer(ephemeral=True)
-        config = Cf.get_config(ctx.guild.id)
-        if not config["enable_ai"]:
-            await ctx.send(embed=discord.Embed(color=discord.Color.red(),description=f"Désolé, mais l'IA n'est pas activé sur ce serveur !"),ephemeral=True)
-            return
 
         profiles = Cf.get_profiles(ctx.guild.id)
         if name in profiles:
@@ -277,7 +480,7 @@ class Ai(commands.Cog):
         profiles[name] = {"pp_url": avatar_url, "keyword": keyword, "webhook_id": webhook_id, "main_webhook_id": main_webhook_id}
         Cf.set_profiles(ctx.guild.id, profiles)
 
-        await ctx.send(f"Vous avez bien créé un profil au nom de **{name}**. Donnez lui des règles et du lore avec `/remembers_add`.", ephemeral=True)
+        await ctx.send(f"Vous avez bien créé un profil au nom de **{name}**. Donnez lui des règles et du lore avec `/remembers`.", ephemeral=True)
 
     @guild_only
     @commands.hybrid_command(name="profile_edit")
@@ -293,12 +496,6 @@ class Ai(commands.Cog):
         :param keyword: Nouveau mot pour le ping
         :return:
         """
-        config = Cf.get_config(ctx.guild.id)
-        if not config["enable_ai"]:
-            await ctx.send(embed=discord.Embed(color=discord.Color.red(),
-                                               description=f"Désolé, mais l'IA n'est pas activé sur ce serveur !"),
-                           ephemeral=True)
-            return
 
         profiles = Cf.get_profiles(ctx.guild.id)
         if not profile in profiles:
@@ -340,12 +537,6 @@ class Ai(commands.Cog):
         :param profile: Profil à supprimer
         :return:
         """
-        config = Cf.get_config(ctx.guild.id)
-        if not config["enable_ai"]:
-            await ctx.send(embed=discord.Embed(color=discord.Color.red(),
-                                               description=f"Désolé, mais l'IA n'est pas activé sur ce serveur !"),
-                           ephemeral=True)
-            return
 
         profiles = Cf.get_profiles(ctx.guild.id)
         if not profile in profiles:
@@ -361,6 +552,26 @@ class Ai(commands.Cog):
         Cf.set_profiles(ctx.guild.id, profiles)
 
         await ctx.send(f"Vous bien avez supprimé le profil de **{profile}**. Il est ded 💀", ephemeral=True)
+
+    @guild_only
+    @commands.hybrid_command(name="manage_ai_commands")
+    @commands.has_permissions(administrator=True)
+    async def manage_ai_commands(self, ctx):
+        """
+        ADMIN SEULEMENT - Permet de gérer les commandes du bot que l'IA peut utiliser
+        :param ctx:
+        :return:
+        """
+        config = Cf.get_config(ctx.guild.id)
+        if not config["enable_ai"]:
+            await ctx.send(embed=discord.Embed(color=discord.Color.red(),
+                                               description=f"Désolé, mais l'IA n'est pas activé sur ce serveur !"),
+                           ephemeral=True)
+            return
+
+        view = ManageAiCommands(self.bot, ctx)
+        embed = view.create_embed()
+        await ctx.send(view=view, embed=embed, ephemeral=True)
 
 
 async def setup(bot):

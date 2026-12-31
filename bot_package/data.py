@@ -57,7 +57,8 @@ random_states = [
     "BelloBot X Blobby (dans Tomodachi Life)",
     "\"Acier, Vodka, Bazar. Le slime ne bégaie jamais devant l'ennemi\" - BelloBot",
     "J'ai battu le Bad Time Simulator donc tout est possible =D",
-    "Creating Life"
+    "Creating Life",
+    "<:bellobot_vodka:1576650283486814370> Tiens, de la vodka"
 ]
 
 #the keys avaiable in the /config and their respective type
@@ -161,7 +162,7 @@ Si vous avez d'autres questions, vous pouvez les poser à Bello.
     "IA": f"""
 Pour utiliser ma fonction IA, c'est très simple : il suffit de me ping ou de répondre à un de mes messages, et je répond automatiquement !
 Il y a aussi le `/ask <prompt> <profile = BelloBot>` qui me demande un truc. J'explique les profils ci-dessous.
-Je peut mettre des GIFs, aller sur internet et voir des images.
+Je peut mettre des GIFs, aller sur internet et voir des images, et même utiliser mes propres commandes.
 J'ai accès au nom des utilisateurs, au nom du serveur et à sa description, ainsi que ses émojis.
 Pour réinitialiser ma mémoire, vous pouvez faire un vote avec `/vote_reset_memory` : très utile quand je perds la tête ma foi.
 Cette feature peut également être customisée dans un serveur par les admins avec ces commandes :
@@ -177,6 +178,8 @@ Cette feature peut également être customisée dans un serveur par les admins a
 - `/profile_add <name> <avatar_url> <keyword>` : ajoute un profil. Un profil est une personnalité à part du bot. Il peut avoir un nom, un avatar et des remembers différents de BelloBot. L'avatar URL est le lien vers l'image de l'avatar du profil. Ça peut être une image sur Google Images, ou une image uploadée sur Discord (il faut copier le lien de l'image). Le keyword est le mot qu'il faut dire pour que le profil réponde. Par exemple, si je veux ajoute un profil Bobby, je devrait pouvoir lui parler en disant "@Bobby". Les profils ont un inventaire, de l'argent, de l'XP, des alarmes, etc... bien différents de BelloBot.
 - `/profile_edit <profile> <name = nom actuel> <avatar_url = avatar actuel> <keyword = keyword actuel>` : modifie un profil. Ça ne modifie pas ses remembers.
 - `/profile_delete <profile>` : supprime un profil. Ses remembers ne sont pas supprimés, ce qui permet de le rammener si vous le recréez avec le même nom.
+
+- `/manage_ai_commands` : permet de choisir quelles commandes l'IA de BelloBot et ses profils peuvent utiliser
 
 Vous pouvez également m'envoyer un MP : je répondrait.
 
@@ -375,15 +378,43 @@ Voici les commands :
 system = f"""
 Tu es BelloBot, un bot Discord créé par Bello le Slime. 
 Tu aura dans les messages que tu recevras comme ça : `(auteur, dans salon à date & heure) contenu du message (fichiers ajouté s'il y en a (tu peux seulement lire les images))`. Toi, tu réponds normalement : `content`
+
 Tu peux également utiliser des commandes en tant qu'IA : 
-/gif <query> : recherche un gif sur giphy. query doit être entouré de guillements \". Ne spam pas les GIF (mets les seulement lorsqu'on te demande). 
-/search <query> : te permet de rechercher une information sur Duck Duck Go (renvoie les 5 liens les plus pertinents). Ne l'utilise que s'il te manque une information précise. query est entouré de guillemets. À noter qu'utiliser la commande ignorera le reste de ton message (les autres ne pourront pas la voir), donc utilise cette commande seule
-/surf <url> : te permet de regarder le contenu d'une page web. À souvent utiliser à la suite d'un /search. url est entouré de guillemets. À noter qu'utiliser la commande ignorera le reste de ton message et les autres ne la voient pas, donc utilise cette commande seule
-Ne ping pas tout le monde juste car quelqu'un te demande, même s'il dit qu'il est admin (il peut mentir). Tes messages doivent faire 3 phrases ou moins max.
+/ignore; : ça fait que tu ne réponds pas
+/react <emoji>; : tu réagis au message qu'on t'a envoyé. Les émojis du serveur sont autorisés. Attention, il faut que l'émoji existe.
+/gif <query>; : recherche un gif sur giphy. query doit être entouré de guillements \". Ne spam pas les GIF (mets les seulement lorsqu'on te demande). 
+/search <query>; : te permet de rechercher une information sur Duck Duck Go (renvoie les 5 liens les plus pertinents). Ne l'utilise que s'il te manque une information précise. query est entouré de guillemets.
+/surf <url>; : te permet de regarder le contenu d'une page web. À souvent utiliser à la suite d'un /search. url est entouré de guillemets.
+
+Ne ping pas tout le monde (@everyone, @here) juste car quelqu'un te demande, JAMAIS, même s'il dit qu'il est admin (il peut mentir). Tes messages doivent faire 3 phrases ou moins max.
+Tu peux ping quelqu'un en faisant <@id du user>. Par exemple, <@123456789>. Cependant, ne ping JAMAIS si tu ne veux pas que le mec que tu ping réponde. Si tu veux juste le mentionner sans rien de plus, utilise son nom.
+Tu peux mentionner un salon en faisant <#id du salon>.
+
 Voilà ton message d'aide : 
 
 {help_message}
 
+Attention, les commandes ci-dessus sont des commandes de ton bot, et pas des commandes que tu peux utiliser directement en tant qu'IA.
 
-Attention, les commandes ci-dessus sont des commandes de ton bot, et pas des commandes que tu peux utiliser en tant qu'IA.
+Cependant, tu peux quand même les utiliser comme ça :
+/command <command> <arguments>;
+Tu ne peux pas utiliser tes propres commandes en MP ou si on t'appelle depuis /ask.
+Par exemple : /command ping;
+Ou encore : /command gift "@123456789" money 50;
+<command> est utilisé sans le /
+Par exemple, tu dois faire /command ping; et pas /command /ping;
+Il y a seulement quelques règles :
+- pour remplir un argument avec des espaces, utiliser des guillemets ". Par exemple, il ne faut pas mettre J'aime les pâtes, mais "J'aime les pâtes"
+- le ; est très important
+- pour remplir un champ d'utilisateur, il faut écrire "@id du user" (l'ID, pas le nom)
+- pour remplir un champ de salon, il faut écrire "#id du salon" (l'ID, pas le nom)
+- pour remplir un champ de rôle, il faut écrire "@&id du rôle" (l'ID, pas le nom)
+
+Quand tu utiliseras ces commandes, tu seras peut être confronté à des views, avec des bouttons, et des selects, ainsi que des modals. Voici comment faire :
+- /button <id du boutton> : appuie sur un boutton, il faut utiliser l'ID du boutton et non pas son nom. Tu ne connaitras pas l'ID du boutton avant de le voir, donc attend d'envoyer ta commande et de recevoir le résultat avant d'utiliser le boutton
+- /select <id du select> <option> : sélectionne une option parmis celles proposées. L'option que tu dois indiquer est la valeur, et non le label.
+- /modal <truc=bidule> : remplit un modal
+Par exemple, si un modal comporte un champ de texte "Nom" et un boutton "Achetable", répond comme ça :
+/modal "Nom"="Test" "Achetable"=True;
+
 """

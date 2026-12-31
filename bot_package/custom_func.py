@@ -1,11 +1,18 @@
 #import stuff
 import json
 import os
+from types import CoroutineType
+from typing import Sequence, Any
+
+import ddgs.exceptions
 import discord
+from discord import Embed, File, GuildSticker, StickerItem, AllowedMentions, Message, MessageReference, PartialMessage, \
+    Poll
 from discord.ext import commands
 from discord.errors import *
+from discord.ui.view import BaseView
 from google import genai
-from google.genai import types
+from google.genai.types import GenerateContentConfig
 from google.genai import errors
 from bot_package.data import AI_TOKEN, GIPHY_TOKEN, model, system, flamcoin_symbol, config_value_types, automatic_message
 import io
@@ -18,6 +25,11 @@ import asyncio
 from simpleeval import simple_eval
 import base64
 from random import choices
+import shlex
+import typing
+import inspect
+import types
+from copy import copy
 
 #------------------------------------------------------------FILE MANAGEMENT
 
@@ -107,7 +119,7 @@ async def ask_ai(prompt: str, user: str|None = None, guild: int|None = None, no_
             chat = client.chats.create(
                 model=model,
                 history=messages,
-                config=types.GenerateContentConfig(
+                config=GenerateContentConfig(
                     system_instruction=system_str
                 )
             )
@@ -122,7 +134,7 @@ async def ask_ai(prompt: str, user: str|None = None, guild: int|None = None, no_
             chat = client.chats.create(
                 model=model,
                 history=messages,
-                config=types.GenerateContentConfig(
+                config=GenerateContentConfig(
                     system_instruction=system_str
                 )
             )
@@ -139,6 +151,241 @@ async def ask_ai(prompt: str, user: str|None = None, guild: int|None = None, no_
         response = chat.send_message(prompt)
         answer = response.text
         return answer
+
+
+async def ask(prompt: str, config: str, history: list):
+    chat = client.chats.create(
+        model=model,
+        config=GenerateContentConfig(
+            system_instruction=config
+        ),
+        history=history
+    )
+    response = chat.send_message(prompt)
+    answer = response.text
+    return answer
+
+def get_ai_config(guild: discord.Guild, profile: str):
+    remembers = get_remembers(guild.id).get(profile)
+    system_str = system
+    if remembers:
+        for remember in remembers:
+            system_str += "\n" + remembers[remember]
+    system_str += f"\nLe serveur dans lequel tu es s'appelle {guild.name}."
+    system_str += f"\nVoici la description de ce serveur : {guild.description}"
+    emojis = guild.emojis
+    if emojis is not None:
+        system_str += "\nVoici les émojis du serveur : "
+        for emoji in emojis:
+            system_str += "\n- " + str(emoji)
+    system_str += "\nVoici les salons du serveur et leurs ID : "
+    for channel in guild.channels:
+        system_str += f"\n- {channel.name} : {channel.type} (ID : {channel.id})"
+    for role in guild.roles:
+        system_str += f"\n- {role.name} (ID : {role.id})"
+    usernames = read_json("files/usernames.json")
+    if usernames:
+        system_str += f"\nVoici la liste des gens que tu connais et leur ID (certains ne sont pas sur le serveur) :"
+        for user_id, username in usernames.items():
+            system_str += "\n- " + username + " : " + user_id
+    return system_str
+
+def get_dm_ai_config():
+    return system
+
+class AIContext(commands.Context):
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self.captured_messages = []
+
+    async def send(self,
+                   content: str | None = None,
+                   *,
+                   tts: bool = False,
+                   embed: Embed | None = None,
+                   embeds: Sequence[Embed] | None = None,
+                   file: File | None = None,
+                   files: Sequence[File] | None = None,
+                   stickers: Sequence[GuildSticker | StickerItem] | None = None,
+                   delete_after: float | int | None = None,
+                   nonce: str | int | None = None,
+                   allowed_mentions: AllowedMentions | None = None,
+                   reference: Message | MessageReference | PartialMessage | None = None,
+                   mention_author: bool | None = None,
+                   view: BaseView | None = None,
+                   suppress_embeds: bool = False,
+                   ephemeral: bool = False,
+                   silent: bool = False,
+                   poll: Poll | None = None) -> CoroutineType[Any, Any, Message]:
+        self.captured_messages.append(
+            (f"{content if content else ""}{f" Embed : titre : {embed.title} | description : {embed.description} | footer : {embed.footer.text if embed.footer else "None"}" if embed else ""}", view)
+        )
+        if not ephemeral:
+            return await super().send(
+                content=content,
+                tts=tts,
+                embed=embed,
+                embeds=embeds,
+                file=file,
+                files=files,
+                stickers=stickers,
+                delete_after=delete_after,
+                nonce=nonce,
+                allowed_mentions=allowed_mentions,
+                reference=reference,
+                mention_author=mention_author,
+                view=view,
+                suppress_embeds=suppress_embeds,
+                ephemeral=ephemeral,
+                silent=silent,
+                poll=poll
+            )
+
+class AIInteraction(discord.Interaction):
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self.captured_messages = []
+        self._ai_followup = AIFollowup(self)
+
+    def capture_message(self, content: str | None = None, embed: discord.Embed | None = None, view: discord.ui.View | None = None, modal: discord.ui.Modal | None = None):
+        self.captured_messages.append((
+            f"{content if content else ""}{f" Embed : titre : {embed.title} | description : {embed.description} | footer : {embed.footer.text if embed.footer else "None"}" if embed else ""}",
+            view,
+            modal
+        ))
+
+    @property
+    def response(self):
+        if not hasattr(self, "_ai_response"):
+            self._ai_response = AIInteractionResponse(self)
+
+        return self._ai_response
+
+    @property
+    def followup(self):
+        return self._ai_followup
+
+class AIInteractionResponse(discord.InteractionResponse):
+    async def _send(self, content=None, **kwargs):
+        interaction: AIInteraction = self._parent
+        interaction.capture_message(content, kwargs.get("embed"), kwargs.get("view"))
+
+    async def send_message(self, content=None, **kwargs):
+        if self.is_done():
+            raise discord.InteractionResponded(self._parent)
+        self._response_type = discord.InteractionResponseType.channel_message
+        await self._send(content, **kwargs)
+
+    async def edit_message(self, **kwargs):
+        # pas de vrai message d'interaction : on en envoie un nouveau
+        self._response_type = discord.InteractionResponseType.message_update
+        kwargs.pop("attachments", None)
+        await self._send(**kwargs)
+
+    async def defer(self, **kwargs):
+        self._response_type = discord.InteractionResponseType.deferred_channel_message
+
+    async def send_modal(self, modal):
+        self._response_type = discord.InteractionResponseType.modal
+        self._parent.capture_message(modal=modal)
+
+class AIFollowup:
+    def __init__(self, interaction):
+        self.interaction = interaction
+
+    async def send(self, content=None, **kwargs):
+        kwargs.pop("wait", None)
+        await self.interaction.response._send(content, **kwargs)
+
+class ProfileUser(discord.User):
+    fake_display_name = "BelloBot"
+    def __init__(self, user: discord.User, profile, webhook_id):
+        self.fake_display_name = profile
+        super().__init__(
+            state = user._state,
+            data = {
+                "id": webhook_id,
+                "username": profile,
+                "discriminator": user.discriminator,
+                "avatar": user._avatar,
+                "global_name": profile,
+                "bot": True,
+            }
+        )
+
+    @property
+    def display_name(self):
+        return self.fake_display_name
+
+class ProfileMember(discord.Member):
+    fake_display_name = "BelloBot"
+    def __init__(self, member: discord.Member, profile, webhook_id):
+        self.fake_display_name = profile
+        super().__init__(
+            state=member._state,
+            data={
+                "avatar": member._avatar if member._avatar else "https://slimepunk.fr/img/BelloBot.png",
+                "roles": member._roles,
+                "joined_at": member.joined_at.isoformat(),
+                "deaf": False,
+                "mute": False,
+                "flags": member._flags,
+                "user": {
+                    "id": webhook_id,
+                    "username": profile,
+                    "global_name": profile,
+                    "discriminator": member._user.discriminator,
+                    "avatar": member._user._avatar if member._user._avatar else "https://slimepunk.fr/img/BelloBot.png",
+                    "bot": True,
+                },
+            },
+            guild=member.guild
+        )
+
+    @property
+    def display_name(self):
+        return self.fake_display_name
+
+def create_ai_interaction(bot: commands.Bot, message, profile = "BelloBot", webhook_id = None):
+    data = {
+        "id": str(message.id),
+        "application_id": str(bot.application_id),
+        "type": 2,
+        "token": "fake_token",
+        "version": 1,
+        "channel_id": str(message.channel.id),
+        "guild_id": str(message.guild.id) if message.guild else None,
+        "locale": "fr",
+        "guild_locale": "fr",
+        "data": {
+            "id": str(message.id),
+            "name": "ai_command",
+            "type": 1,
+            "options": []
+        },
+        "user": {
+            "id": str(bot.user.id) if profile == "BelloBot" else str(webhook_id) if webhook_id else str(bot.user.id),
+            "username": profile,
+            "discriminator": bot.user.discriminator,
+            "avatar": bot.user._avatar,
+            "bot": True
+        },
+        "attachment_size_limit": 10_485_760,
+        "entitlement_sku_ids": [],
+        "entitlements": [],
+        "authorizing_integration_owners": {},
+        "context": 0,
+    }
+
+    interaction = AIInteraction(
+        data=data,
+        state=bot._connection
+    )
+
+    interaction.user = bot.user if profile == "BelloBot" else ProfileUser(copy(bot.user), profile, webhook_id)
+    interaction.ai_channel = message.channel
+
+    return interaction
 
 #------------------------------------------------------------CHECKS
 
@@ -195,11 +442,20 @@ async def check_level_up(bot, user, guild):
 def get_known_webhooks(guild_id):
     profiles = get_profiles(guild_id)
     webhooks = {}
-    wh = []
     for profile in profiles:
+        wh = []
         for webhook in profiles[profile]["webhook_id"].values():
             wh.append(webhook)
         webhooks[profiles[profile]["main_webhook_id"]] = wh
+
+    return webhooks
+
+def get_known_webhooks_list(guild_id):
+    profiles = get_profiles(guild_id)
+    webhooks = []
+    for profile in profiles:
+        for webhook in profiles[profile]["webhook_id"].values():
+            webhooks.append(webhook)
     return webhooks
 
 def get_global_config():
@@ -323,9 +579,9 @@ def get_messages(bot, guild_id, profile="BelloBot"):
 
 def add_message(guild_id, author, content, channel, time, dm=False):
     webhooks = get_known_webhooks(guild_id)
-    for profile, wh in webhooks.items():
+    for main_wh, wh in webhooks.items():
         if author in wh:
-            author = profile
+            author = main_wh
     if not dm:
         messages = read_json(f"files/messages/{guild_id}.json")
         messages["messages"].append({"author": author, "content": content, "channel": channel, "time": time})
@@ -334,6 +590,37 @@ def add_message(guild_id, author, content, channel, time, dm=False):
         messages = read_json(f"files/dms/{guild_id}.json")
         messages["messages"].append({"author": author, "content": content, "channel": channel, "time": time})
         write_json(messages, f"files/dms/{guild_id}.json")
+
+def add_message_to_list(bot, messages, guild_id, author, content, channel, time, profile):
+    webhooks = get_known_webhooks(guild_id)
+    if profile != "BelloBot":
+        role = "user"
+        main_webhook_id = get_profiles(guild_id)[profile]["main_webhook_id"]
+        for prfl, wh in webhooks.items():
+            if author in wh and prfl == main_webhook_id:
+                role = "model"
+                break
+    else:
+        role = "model" if author == bot.user.id else "user"
+    if role == "user":
+        username = get_username(author)
+        if username is None:
+            username = f"User {author}"
+        messages.append({"role": "user", "parts": [{
+                                                       "text": f"({username} dans {channel} à {datetime.fromisoformat(time).__format__("%d/%m/%Y %H:%M:%S")}) {content}"}]})
+    else:
+        messages.append({"role": "model", "parts": [{"text": content}]})
+    return messages
+
+def add_dm_message_to_list(bot, messages, author, content, time):
+    if author == bot.user.id:
+        messages.append({"role": "model", "parts": [{"text": content}]})
+    else:
+        username = get_username(author)
+        if username is None:
+            username = f"User {author}"
+        messages.append({"role": "user", "parts": [{"text": f"({username} en MP à {datetime.fromisoformat(time).__format__("%d/%m/%Y %H:%M:%S")}) {content}"}]})
+    return messages
 
 def get_dm(bot, user_id: int):
     messages = []
@@ -431,6 +718,20 @@ def set_nation(nation_id, guild_id, data):
     nations[nation_id] = data
     set_nations(guild_id, nations)
 
+def get_ai_command_permissions(guild_id):
+    ai_commands = read_json(f"files/ai_commands/{guild_id}.json")
+    if not ai_commands:
+        ai_commands = read_json(f"files/ai_commands/default.json")
+    else:
+        default = read_json(f"files/ai_commands/default.json")
+        for command in default:
+            if not command in ai_commands:
+                ai_commands[command] = default[command]
+    return ai_commands
+
+def set_ai_command_permissions(guild_id, data):
+    write_json(data, f"files/ai_commands/{guild_id}.json")
+
 #------------------------------------------------------------MISC
 
 async def send_image(ctx: commands.Context, image, text=""):
@@ -517,7 +818,7 @@ def surf(url):
     except:
         return "Résultat du surf : Erreur lors du surf. Peut être URL non valide ou inexistante ?"
 
-async def parse_text(bot, text, message, dm, profile):
+async def parse_text(text):
     """
     Executes the AI's commands, such as /gif or /search
     :param text:
@@ -526,58 +827,592 @@ async def parse_text(bot, text, message, dm, profile):
     :return:
     """
 
-    if "/ignore" in text:
-        return None
+    if "/ignore;" in text:
+        return ""
 
-    # gif
-    pattern = r'/gif\s*"([^"]+)"'
-
+    pattern = r'/react\s*(.+?);'
     matches = re.findall(pattern, text)
+    for m in matches:
+        text = text.replace(f"/react {m};", "")
 
+    pattern = r'/gif\s*"([^"]+)";'
+    matches = re.findall(pattern, text)
     for m in matches:
         gif = get_gif(m) #get the GIF
 
         if gif:
-            text = text.replace(f'/gif "{m}"', gif)
+            text = text.replace(f'/gif "{m}";', gif)
 
-    #search
-    pattern = r'/search\s*"([^"]+)"'
+    pattern = r'/search\s*"([^"]+)";'
     matches = re.findall(pattern, text)
-
     for m in matches:
-        results = search(m) #search
-        ai_answer = await ask_ai(results, message.author.display_name, message.guild.id, dm=dm, bot=bot, profile=profile) #ask the ai what to do / say now he has got the links
-        add_message(message.guild.id, 0, results, message.channel.name, datetime.now().isoformat(), dm)
-        add_message(message.guild.id, bot.user.id, ai_answer, message.channel.name, datetime.now().isoformat(), dm)
-        text = ai_answer
-        text = await parse_text(bot, text, message, dm, profile)
+        text = text.replace(f'/search "{m}";', "")
 
-    #surf
-    pattern = r'/surf\s*"([^"]+)"'
+    pattern = r'/surf\s*"([^"]+)";'
     matches = re.findall(pattern, text)
-
     for m in matches:
-        page = surf(m) #get the page
-        ai_answer = await ask_ai(page, message.author.display_name, message.guild.id, dm=dm, bot=bot, profile=profile) #ask the ai what to do / say now he has got the page
-        add_message(message.guild.id, 0, page, message.channel.name, datetime.now().isoformat(), dm)
-        add_message(message.guild.id, bot.user.id, ai_answer, message.channel.name, datetime.now().isoformat(), dm)
-        text = ai_answer
-        text = await parse_text(bot, text, message, dm, profile)
+        text = text.replace(f'/surf "{m}";', "")
+
+    pattern = r'/command\s*(.+?);'
+    matches = re.findall(pattern, text)
+    for m in matches:
+        text = text.replace(f'/command {m};', "")
+
+    pattern = r'/button\s*(.+?);'
+    matches = re.findall(pattern, text)
+    for m in matches:
+        text = text.replace(f'/button {m};', "")
+
+    pattern = r'/select\s*(.+?);'
+    matches = re.findall(pattern, text)
+    for m in matches:
+        text = text.replace(f'/select {m};', "")
+
+    pattern = r'/modal\s*(.+?);'
+    matches = re.findall(pattern, text)
+    for m in matches:
+        text = text.replace(f'/modal {m};', "")
 
     return text
 
-async def warn_no_more_credits(message = None, ctx = None):
-    """
-    This code is executed when the bot doesnt have credits anymore
-    :param message: Message (if the user was typing to the bot)
-    :param ctx: Context (if the user was using a command)
-    :return:
-    """
-    embed = discord.Embed(color=discord.Color.red(), title="Plus de crédits !", description="Le bot n'a plus de crédits pour remplir pleinement ses fonctions IA. Il y en aura de nouveau demain. Désolé !")
-    if message:
-        await message.reply(embed=embed)
-    elif ctx:
-        await ctx.send(embed=embed)
+def parse_command(text: str):
+    parts = shlex.split(text)
+
+    if not parts:
+        return None, []
+
+    command = parts[0]
+    arguments = parts[1:]
+
+    return command, arguments
+
+async def convert_argument(bot, ctx, value: str, annotation, profiles):
+    guild = ctx.guild
+
+    # Types optionnels et unions
+    origin = typing.get_origin(annotation)
+
+    if origin in (typing.Union, types.UnionType):
+        possible_types = typing.get_args(annotation)
+
+        for possible_type in possible_types:
+            if possible_type is type(None):
+                continue
+
+            try:
+                return await convert_argument(
+                    bot, ctx, value, possible_type, profiles
+                )
+            except (ValueError, TypeError):
+                continue
+
+        raise ValueError(f"Impossible de convertir {value}")
+
+    # Types simples
+    if annotation is str:
+        return value
+
+    if annotation is int:
+        return int(value)
+
+    if annotation is float:
+        return float(value)
+
+    if annotation is bool:
+        normalized = value.casefold()
+
+        if normalized in ("true", "1", "yes", "oui", "on", "vrai"):
+            return True
+
+        if normalized in ("false", "0", "no", "non", "off", "faux"):
+            return False
+
+        raise ValueError(f"Booléen invalide : {value}")
+
+    # Utilisateur / membre
+    if annotation in (discord.Member, discord.User):
+        if not guild:
+            raise ValueError("Commande hors serveur.")
+
+        user_id = int(value.removeprefix("@"))
+
+        if annotation is discord.Member:
+            member = guild.get_member(user_id)
+
+            if member is None:
+                member = await guild.fetch_member(user_id)
+
+            return member
+
+        if user_id in get_known_webhooks(ctx.guild.id):
+            profile = None
+            for profile, profile_data in profiles.items():
+                if profile_data["main_webhook_id"] == user_id:
+                    break
+            if profile:
+                user = ProfileUser(copy(bot.user), profile, webhook_id=user_id)
+
+                return user
+
+        user = ctx.bot.get_user(user_id)
+
+        if user is None:
+            user = await ctx.bot.fetch_user(user_id)
+
+        return user
+
+    # Rôle
+    if annotation is discord.Role:
+        if not guild:
+            raise ValueError("Commande hors serveur.")
+
+        role_id = int(value.removeprefix("@&"))
+
+        role = guild.get_role(role_id)
+        return role
+
+    # Salons
+    channel_types = (
+        discord.TextChannel,
+        discord.VoiceChannel,
+        discord.CategoryChannel,
+        discord.StageChannel,
+        discord.ForumChannel,
+    )
+
+    if annotation in channel_types:
+        if not guild:
+            raise ValueError("Commande hors serveur.")
+
+        channel_id = int(value.removeprefix("#"))
+
+        channel = guild.get_channel(channel_id)
+
+        if channel and isinstance(channel, annotation):
+            return channel
+
+    raise ValueError(
+        f"Type non pris en charge : {annotation}"
+    )
+
+def fill_modal(modal: discord.ui.Modal, arguments: str):
+    values = {}
+
+    for argument in shlex.split(arguments):
+        if "=" not in argument:
+            print(arguments)
+            raise ValueError(f"Argument invalide : {argument}")
+
+        key, value = argument.split("=", 1)
+        values[key] = value
+
+    for item in modal.children:
+        if not isinstance(item, discord.ui.Label):
+            continue
+
+        component = item.component
+        label = item.text
+
+        if label not in values:
+            continue
+
+        value = values[label]
+
+        if isinstance(component, discord.ui.TextInput):
+            component._value = value
+
+        elif isinstance(component, discord.ui.Checkbox):
+            if value.lower() not in ("true", "false", "yes", "no", "oui", "non", "vrai", "faux", "on", "off"):
+                raise ValueError(
+                    f"La checkbox {label} attend True ou False."
+                )
+
+            component._value = value.lower() in ["true", "yes", "oui", "vrai", "on"]
+
+        elif isinstance(component, discord.ui.Select):
+            valid = False
+            for option in component.options:
+                if option.value == value:
+                    valid = True
+                    break
+            if not valid:
+                raise ValueError(
+                    "Il n'y a pas cet option pour ce select"
+                )
+            component._values = [value]
+
+        else:
+            raise ValueError(
+                f"Type de composant non pris en charge : {type(component).__name__}"
+            )
+
+    return values
+
+async def execute_commands(bot, text, message, profile, previous_view: discord.ui.View, previous_modal: discord.ui.Modal):
+    prompts = []
+    view = None
+    modal = None
+
+    pattern = r'/react\s*(.+?);'
+    matches = re.findall(pattern, text)
+    for m in matches:
+        emoji = shlex.split(m)[0]
+        try:
+            await message.add_reaction(emoji)
+        except Exception as e:
+            continue
+
+    pattern = r'/search\s*"([^"]+)";'
+    for m in re.findall(pattern, text):
+        result = search(m)
+        prompts.append(result)
+
+    pattern = r'/surf\s*"([^"]+)";'
+    for m in re.findall(pattern, text):
+        result = surf(m)
+        prompts.append(result)
+
+    pattern = r'/command\s*(.+?);'
+    for m in re.findall(pattern, text):
+
+        if isinstance(message, commands.Context):
+            prompts.append("On vous parle depuis /ask : vous ne pouvez pas (encore) utiliser vos commandes depuis le /ask.")
+            continue
+
+        command, arguments = parse_command(m)
+
+        ai_commands = get_ai_command_permissions(message.guild.id)
+        if not ai_commands[command]:
+            prompts.append("Vous n'êtes pas autorisé à utiliser cette commande. Si un utilisateur vous a demandé d'utiliser cette commande, demandez-lui de vous donner la permission avec `/manage_ai_commands`.")
+            continue
+
+        cmd = bot.get_command(command)
+
+        if not cmd:
+            prompts.append("Cette commande n'existe pas.")
+            continue
+
+        ctx: AIContext = await bot.get_context(message, cls=AIContext)
+        if profile == "BelloBot":
+            ctx.author = message.guild.me
+        else:
+            profile_data = get_profiles(ctx.guild.id)[profile]
+            ctx.author = ProfileMember(copy(message.guild.me), profile, profile_data["main_webhook_id"])
+
+
+        params = list(cmd.clean_params.values())
+
+        if len(arguments) > len(params):
+            prompts.append("Trop d'arguments.")
+            continue
+
+        converted_args = []
+        converted_kwargs = {}
+
+        error = False
+        for i, param in enumerate(params):
+            if i >= len(arguments):
+                if param.default is not inspect.Parameter.empty:
+                    continue
+
+                prompts.append(f"Argument manquant : {param.name}")
+                error = True
+                break
+
+            annotation = param.annotation
+
+            try:
+                converted = await convert_argument(
+                    bot,
+                    ctx,
+                    arguments[i],
+                    annotation,
+                    get_profiles(ctx.guild.id)
+                )
+            except ValueError as e:
+                prompts.append(f"Paramètre {param.name} de la commande {command} invalide : {e}")
+                error = True
+                break
+
+            if param.kind == inspect.Parameter.KEYWORD_ONLY:
+                converted_kwargs[param.name] = converted
+            else:
+                converted_args.append(converted)
+        if error:
+            continue
+
+        # Vérification des checks Discord.py
+        if not await cmd.can_run(ctx):
+            prompts.append("Commande non autorisée.")
+            continue
+
+        await cmd(ctx, *converted_args, **converted_kwargs)
+        bot.logger.info(
+            f"Executed {command} command in {ctx.guild.name} (ID: {ctx.guild.id}) by {ctx.author} (BelloBot Profile) (ID: {ctx.author.id})"
+        )
+
+        await asyncio.sleep(1)
+
+        for msg in ctx.captured_messages:
+            prompt_str = msg[0]
+            if msg[1]:
+                view = msg[1]
+                prompt_str += "\nView avec ces components :"
+                for item in view.children:
+                    if isinstance(item, discord.ui.Button):
+                        prompt_str += f"\nBoutton {item.custom_id} : {item.label}{", désactivé" if item.disabled else ""}"
+                    elif isinstance(item, discord.ui.Select):
+                        prompt_str += f"\nSélection {item.custom_id} : {item.placeholder}{", désactivé" if item.disabled else ""}"
+                        for option in item.options:
+                            prompt_str += f"\n- Option : {option.emoji} {option.label} | {option.description}. Valeur : {option.value}"
+                prompt_str += "\n"
+            prompts.append(prompt_str + "\n")
+            if view:
+                break
+
+    pattern = r'/button\s*(.+?);'
+    for m in re.findall(pattern, text)[0:1]:
+        m = m.replace('"', "")
+        button_id = m
+
+        if not previous_view:
+            prompts.append("Il n'y a aucune view actuellement.")
+            break
+
+        button = next(
+            (
+                child for child in previous_view.children
+                if isinstance(child, discord.ui.Button)
+                   and child.custom_id == button_id
+            ),
+            None
+        )
+        if not button:
+            prompts.append("Il n'y a aucun boutton avec cet ID.")
+            view = previous_view
+            break
+
+        if button.disabled:
+            prompts.append("Ce boutton est désactivé")
+            view = previous_view
+            break
+
+        if profile != "BelloBot":
+            webhook_id = get_profiles(message.guild.id)[profile]["main_webhook_id"]
+        else:
+            webhook_id = None
+
+        interaction = create_ai_interaction(bot, message, profile, webhook_id)
+
+        await button.callback(interaction)
+
+        await asyncio.sleep(1)
+
+        for msg in interaction.captured_messages:
+            prompt_str = msg[0]
+            if msg[1]:
+                view = msg[1]
+                prompt_str += "\nView avec ces components :"
+                for item in view.children:
+                    if isinstance(item, discord.ui.Button):
+                        prompt_str += f"\nBoutton {item.custom_id} : {item.label}{", désactivé" if item.disabled else ""}"
+                    elif isinstance(item, discord.ui.Select):
+                        prompt_str += f"\nSélection {item.custom_id} : {item.placeholder}{", désactivé" if item.disabled else ""}"
+                        for option in item.options:
+                            prompt_str += f"\n- Option : {option.emoji} {option.label} | {option.description}. Valeur : {option.value}"
+                prompt_str += "\n"
+            if msg[2]:
+                modal: discord.ui.Modal = msg[2]
+                prompt_str += f"\nModal {modal.title} avec ces components :"
+                for item in modal.children:
+                    if isinstance(item, discord.ui.Label):
+                        component = item.component
+                        if isinstance(component, discord.ui.TextInput):
+                            prompt_str += f"\nText Input : {item.text} | {item.description}"
+                        elif isinstance(component, discord.ui.Checkbox):
+                            prompt_str += f"\nCheckbox : {item.text} | {item.description}"
+                        elif isinstance(component, discord.ui.Select):
+                            prompt_str += f"\nSelect (dans le modal, pas de /select) : {item.text} | {item.description}"
+                            for option in component.options:
+                                prompt_str += f"\n- Option : {option.emoji} {option.label} | {option.description}. Valeur : {option.value}"
+                prompt_str += "\n"
+            prompts.append(prompt_str+"\n")
+            if view:
+                break
+            if modal:
+                break
+
+    pattern = r'/select\s*(.+?);'
+    for m in re.findall(pattern, text)[0:1]:
+        parts = shlex.split(m)
+        if len(parts) < 2:
+            prompts.append("Pas assez d'arguments, il faut l'ID du select et la value de l'option choisie")
+            break
+
+        if len(parts) > 2:
+            prompts.append("Trop d'arguments, il faut l'ID du select et la value de l'option choisie")
+            break
+
+        if not previous_view:
+            prompts.append("Il n'y a aucune view actuellement.")
+            break
+
+        select_id = parts[0]
+        option_value = parts[1]
+
+        select = next(
+            (
+                child for child in previous_view.children
+                if isinstance(child, discord.ui.Select)
+                   and child.custom_id == select_id
+            ),
+            None
+        )
+        if not select:
+            prompts.append("Il n'y a aucun select avec cet ID.")
+            view = previous_view
+            break
+
+        if select.disabled:
+            prompts.append("Ce select est désactivé")
+            view = previous_view
+            break
+
+        valid = False
+        for option in select.options:
+            if option.value == option_value:
+                valid = True
+                break
+
+        if not valid:
+            prompts.append("Aucune option de ce select ne correspond à cette valeur")
+            view = previous_view
+            break
+
+        if profile != "BelloBot":
+            webhook_id = get_profiles(message.guild.id)[profile]["main_webhook_id"]
+        else:
+            webhook_id = None
+
+        interaction = create_ai_interaction(bot, message, profile, webhook_id)
+        select._values = [option_value]
+
+        await select.callback(interaction)
+
+        await asyncio.sleep(1)
+
+        for msg in interaction.captured_messages:
+            prompt_str = msg[0]
+            if msg[1]:
+                view = msg[1]
+                prompt_str += "\nView avec ces components :"
+                for item in view.children:
+                    if isinstance(item, discord.ui.Button):
+                        prompt_str += f"\nBoutton {item.custom_id} : {item.label}{", désactivé" if item.disabled else ""}"
+                    elif isinstance(item, discord.ui.Select):
+                        prompt_str += f"\nSélection {item.custom_id} : {item.placeholder}{", désactivé" if item.disabled else ""}"
+                        for option in item.options:
+                            prompt_str += f"\n- Option : {option.emoji} {option.label} | {option.description}. Valeur : {option.value}"
+                prompt_str += "\n"
+            if msg[2]:
+                modal: discord.ui.Modal = msg[2]
+                prompt_str += f"\nModal {modal.title} avec ces components :"
+                for item in modal.children:
+                    if isinstance(item, discord.ui.Label):
+                        component = item.component
+                        if isinstance(component, discord.ui.TextInput):
+                            prompt_str += f"\nText Input : {item.text} | {item.description}"
+                        elif isinstance(component, discord.ui.Checkbox):
+                            prompt_str += f"\nCheckbox : {item.text} | {item.description}"
+                        elif isinstance(component, discord.ui.Select):
+                            prompt_str += f"\nSelect (dans le modal, pas de /select) : {item.text} | {item.description}"
+                            for option in component.options:
+                                prompt_str += f"\n- Option : {option.emoji} {option.label} | {option.description}. Valeur : {option.value}"
+                prompt_str += "\n"
+            prompts.append(prompt_str + "\n")
+            if view:
+                break
+            if modal:
+                break
+
+    pattern = r'/modal\s*(.+?);'
+    for m in re.findall(pattern, text)[0:1]:
+        if not previous_modal:
+            prompts.append("Il n'y a pas de modal actuellement")
+            break
+
+        try:
+            fill_modal(previous_modal, m)
+        except ValueError as e:
+            prompts.append(str(e))
+            modal = previous_modal
+            break
+
+        modal = previous_modal
+
+        if profile != "BelloBot":
+            webhook_id = get_profiles(message.guild.id)[profile]["main_webhook_id"]
+        else:
+            webhook_id = None
+
+        interaction = create_ai_interaction(
+            bot, message, profile, webhook_id
+        )
+
+        await modal.on_submit(interaction)
+
+        await asyncio.sleep(1)
+
+        for msg in interaction.captured_messages:
+            prompt_str = msg[0]
+            if msg[1]:
+                view = msg[1]
+                prompt_str += "\nView avec ces components :"
+                for item in view.children:
+                    if isinstance(item, discord.ui.Button):
+                        prompt_str += f"\nBoutton {item.custom_id} : {item.label}{", désactivé" if item.disabled else ""}"
+                    elif isinstance(item, discord.ui.Select):
+                        prompt_str += f"\nSélection {item.custom_id} : {item.placeholder}{", désactivé" if item.disabled else ""}"
+                        for option in item.options:
+                            prompt_str += f"\n- Option : {option.emoji} {option.label} | {option.description}. Valeur : {option.value}"
+                prompt_str += "\n"
+            prompts.append(prompt_str + "\n")
+            if view:
+                break
+
+        break
+
+    return prompts, view, modal
+
+async def execute_dm_commands(bot, text, message):
+    prompts = []
+
+    pattern = r'/react\s*(.+?);'
+    matches = re.findall(pattern, text)
+    for m in matches:
+        emoji = shlex.split(m)[0]
+        try:
+            await message.add_reaction(emoji)
+        except Exception as e:
+            continue
+
+    pattern = r'/search\s*"([^"]+)";'
+    for m in re.findall(pattern, text):
+        try:
+            result = search(m)
+        except ddgs.exceptions.DDGSException:
+            result = "Page non trouvée"
+        prompts.append(result)
+
+    pattern = r'/surf\s*"([^"]+)";'
+    for m in re.findall(pattern, text):
+        result = surf(m)
+        prompts.append(result)
+
+    if "/command" in text or "/button" in text or "/select" in text or "/modal" in text:
+        prompts.append("Tu es en MP : tu ne peux pas (encore) exécuter tes propres commandes.")
+
+    return prompts
 
 async def send_as_profile(name, pp_url, guild_id: int, content, embed=None, bot: commands.Bot=None, channel_id=None):
     profiles = get_profiles(guild_id)
@@ -667,6 +1502,27 @@ def update_unlocked_recipes(user_id, guild_id):
                 set_user_data(user_id, guild_id, user_data)
                 break
 
+async def analyze_image_from_message(content, message):
+    for attachement in message.attachments:
+        if attachement.content_type.split("/")[0] == "image":
+            try:
+                bytes = await attachement.read()
+                interaction = client.interactions.create(
+                    model=model,
+                    input=[
+                        {"type": "text",
+                         "text": f"Décris cette image avec précision. Voici le nom du fichier : {attachement.filename}"},
+                        {"type": "image", "data": base64.b64encode(bytes).decode("utf-8"),
+                         "mime_type": attachement.content_type}
+                    ]
+                )
+                content += f"(fichier ajouté : {attachement.filename}. {interaction.output_text})"
+            except Exception as e:
+                content += f"(fichier ajouté : {attachement.filename}. Erreur lors de l'ouverture du fichier : {e}"
+        else:
+            content += f"(fichier ajouté : {attachement.filename}. tu n'a pas pu l'ouvrir, car ce n'est pas une image.)"
+    return content
+
 #------------------------------------------------------------ON MESSAGE PROCESS
 
 async def ai_process(bot: commands.Bot, message: discord.Message):
@@ -696,93 +1552,180 @@ async def ai_process(bot: commands.Bot, message: discord.Message):
 
     content = message.content
 
-    for attachement in message.attachments:
-        if attachement.content_type.split("/")[0] == "image":
-            try:
-                bytes = await attachement.read()
-                interaction = client.interactions.create(
-                    model=model,
-                    input=[
-                        {"type": "text",
-                         "text": f"Décris cette image avec précision. Voici le nom du fichier : {attachement.filename}"},
-                        {"type": "image", "data": base64.b64encode(bytes).decode("utf-8"),
-                         "mime_type": attachement.content_type}
-                    ]
-                )
-                content += f"(fichier ajouté : {attachement.filename}. {interaction.output_text})"
-            except Exception as e:
-                content += f"(fichier ajouté : {attachement.filename}. Erreur lors de l'ouverture du fichier : {e}"
-        else:
-            content += f"(fichier ajouté : {attachement.filename}. tu n'a pas pu l'ouvrir, car ce n'est pas une image.)"
-
     active_profiles = await get_active_profiles(bot, message)
     should_respond = (message.author != bot.user or not message.webhook_id) and active_profiles
+
+    if should_respond:
+        async with message.channel.typing():
+            await analyze_image_from_message(content, message)
+    else:
+        await analyze_image_from_message(content, message)
+
     if should_respond:
         profiles = get_profiles(message.guild.id)
+        messages = {}
+        for profile in active_profiles:
+            messages[profile] = get_messages(bot, message.guild.id, profile)
+        new_messages = []
+        new_messages_raw = []
         for i, profile in enumerate(active_profiles):
-            try:
-                async with message.channel.typing():
-                    answer = await ask_ai(
-                        f"({message.author.display_name} dans {message.channel.name} à {datetime.now().strftime("%d/%m/%Y/ %H:%M:%S")}) {content}",
-                        message.author.display_name,
-                        message.guild.id,
-                        emojis=await message.guild.fetch_emojis(),
-                        guild_name=message.guild.name,
-                        guild_description=message.guild.description,
-                        bot=bot,
-                        usernames=usernames,
-                        profile=profile
-                    )
-                    to_send = await parse_text(
-                        bot,
-                        answer,
-                        message,
-                        False,
-                        profile
-                    )
-                    if i == len(active_profiles) - 1:
-                        add_message(
+            if profile != "BelloBot":
+                profile_data = profiles[profile]
+            async with message.channel.typing():
+                prompt = f"({message.author.display_name} dans {message.channel.name} à {datetime.now().strftime("%d/%m/%Y/ %H:%M:%S")}) {content}"
+                ctn = content
+                author_id = message.author.id
+                view = None
+                modal = None
+                error_count = 0
+                while True:
+                    try:
+                        answer = await ask(
+                            prompt=prompt,
+                            config=get_ai_config(message.guild, profile),
+                            history=messages[profile] + new_messages,
+                        )
+                        error_count = 0
+                        to_send = await parse_text(answer)
+                        new_messages = add_message_to_list(
+                            bot,
+                            new_messages,
                             message.guild.id,
-                            message.author.id,
-                            content,
+                            author_id,
+                            ctn,
                             message.channel.name,
+                            datetime.now().isoformat(),
+                            profile
+                        )
+                        new_messages_raw.append((
+                            author_id,
+                            ctn,
                             datetime.now().isoformat()
-                        )
-                    if to_send is None:
+                        ))
+                        if profile == "BelloBot":
+                            new_messages = add_message_to_list(
+                                bot,
+                                new_messages,
+                                message.guild.id,
+                                bot.user.id,
+                                answer,
+                                message.channel.name,
+                                datetime.now().isoformat(),
+                                profile
+                            )
+                            new_messages_raw.append((
+                                bot.user.id,
+                                answer,
+                                datetime.now().isoformat()
+                            ))
+                        else:
+                            webhook_id = profile_data["webhook_id"].get(str(message.channel.id))
+                            if not webhook_id:
+                                webhook_id = profile_data["main_webhook_id"]
+                            new_messages = add_message_to_list(
+                                bot,
+                                new_messages,
+                                message.guild.id,
+                                webhook_id,
+                                answer,
+                                message.channel.name,
+                                datetime.now().isoformat(),
+                                profile
+                            )
+                            new_messages_raw.append((
+                                webhook_id,
+                                answer,
+                                datetime.now().isoformat()
+                            ))
+                        if to_send.strip():
+                            if profile == "BelloBot":
+                                if author_id != 0:
+                                    await message.reply(to_send)
+                                else:
+                                    await message.channel.send(to_send)
+                            else:
+                                await send_as_profile(
+                                    name=profile,
+                                    pp_url=profile_data["pp_url"],
+                                    guild_id=message.guild.id,
+                                    content=to_send,
+                                    bot=bot,
+                                    channel_id=message.channel.id,
+                                )
+
+                        result, view, modal = await execute_commands(bot, answer, message, profile, view, modal)
+                        if not result:
+                            break
+                        prompt = ""
+                        for res in result:
+                            prompt += res + "\n\n"
+                        ctn = prompt
+                        author_id = 0
+
+                    except errors.ServerError:
+                        error_count += 1
+                        if error_count >= 5:
+                            new_messages = add_message_to_list(
+                                bot,
+                                new_messages,
+                                message.guild.id,
+                                author_id,
+                                ctn,
+                                message.channel.name,
+                                datetime.now().isoformat(),
+                                profile
+                            )
+                            new_messages_raw.append((
+                                author_id,
+                                ctn,
+                                datetime.now().isoformat()
+                            ))
+                            new_messages = add_message_to_list(
+                                bot,
+                                new_messages,
+                                message.guild.id,
+                                0,
+                                "Le serveur de Google peine en ce moment, ou il n'y a plus de crédits : tu n'a pas pu répondre.",
+                                message.channel.name,
+                                datetime.now().isoformat(),
+                                profile
+                            )
+                            new_messages_raw.append((
+                                0,
+                                "Le serveur de Google peine en ce moment, ou il n'y a plus de crédits : tu n'a pas pu répondre.",
+                                datetime.now().isoformat()
+                            ))
+                            await message.channel.send(
+                                f"{automatic_message}Désolé, mais le serveur de Google peine "
+                                "en ce moment, ou il n'y a plus de crédits. "
+                                "Veuillez réessayer plus tard !"
+                            )
+                            break
                         continue
-                    if profile == "BelloBot":
-                        await message.reply(to_send)
-                    else:
-                        profile_data = profiles[profile]
-                        await send_as_profile(
-                            name=profile,
-                            pp_url=profile_data["pp_url"],
-                            guild_id=message.guild.id,
-                            content=to_send,
-                            bot=bot,
-                            channel_id=message.channel.id,
-                        )
-            except errors.ServerError:
-                add_message(
-                    message.guild.id,
-                    message.author.id,
-                    content,
-                    message.channel.name,
-                    datetime.now().isoformat()
-                )
-                await message.channel.send(
-                    f"{automatic_message}Désolé, mais le serveur de Google peine "
-                    "en ce moment, ou il n'y a plus de crédits. "
-                    "Veuillez réessayer plus tard !"
-                )
+
+            for j, message_raw in enumerate(new_messages_raw):
+                if i == j == 0 or j != 0:
+                    author = message_raw[0]
+                    content = message_raw[1]
+                    date = message_raw[2]
+                    add_message(
+                        message.guild.id,
+                        author,
+                        content,
+                        message.channel.name,
+                        date
+                    )
+            new_messages_raw.clear()
+
     else:
-        add_message(
-            message.guild.id,
-            message.author.id,
-            content,
-            message.channel.name,
-            datetime.now().isoformat()
-        )
+        if not (message.author == bot.user or message.author.id in get_known_webhooks_list(message.guild.id)):
+            add_message(
+                message.guild.id,
+                message.author.id,
+                content,
+                message.channel.name,
+                datetime.now().isoformat()
+            )
 
 async def xp_process(bot, message):
         """
@@ -880,45 +1823,110 @@ async def dm_process(bot, message: discord.Message):
         else:
             content += f"(fichier ajouté : {attachement.filename}. tu n'a pas pu l'ouvrir, car ce n'est pas une image.)"
 
-    try:
-        async with message.channel.typing():
-            answer = await ask_ai(
-                f"({message.author.display_name} dans un MP à {datetime.now().strftime("%d/%m/%Y/ %H:%M:%S")}) {content}",
-                message.author.display_name,
-                message.author.id,
-                dm=True,
-                bot=bot
-            )
-            to_send = await parse_text(
-                bot,
-                answer,
-                message,
-                True,
-                "BelloBot"
-            )
-            add_message(
-                message.author.id,
-                message.author.id,
-                content,
-                "MP",
-                datetime.now().isoformat(),
-                dm=True
-            )
-            await message.reply(to_send)
-    except errors.ServerError:
+    messages = get_dm(bot, message.author.id)
+    new_messages = []
+    new_messages_raw = []
+    async with message.channel.typing():
+        prompt = f"({message.author.display_name} en MP à {datetime.now().strftime("%d/%m/%Y/ %H:%M:%S")}) {content}"
+        ctn = content
+        author_id = message.author.id
+        error_count = 0
+        while True:
+            try:
+                answer = await ask(
+                    prompt=prompt,
+                    config=get_dm_ai_config(),
+                    history=messages + new_messages,
+                )
+                error_count = 0
+                to_send = await parse_text(answer)
+                new_messages = add_dm_message_to_list(
+                    bot,
+                    new_messages,
+                    author_id,
+                    ctn,
+                    datetime.now().isoformat(),
+                )
+                new_messages_raw.append((
+                    author_id,
+                    ctn,
+                    datetime.now().isoformat()
+                ))
+                new_messages = add_dm_message_to_list(
+                    bot,
+                    new_messages,
+                    bot.user.id,
+                    answer,
+                    datetime.now().isoformat(),
+                )
+                new_messages_raw.append((
+                    bot.user.id,
+                    answer,
+                    datetime.now().isoformat()
+                ))
+                if to_send.strip():
+                    if author_id != 0:
+                        await message.reply(to_send)
+                    else:
+                        await message.channel.send(to_send)
+
+                result = await execute_dm_commands(bot, answer, message)
+                if not result:
+                    break
+                prompt = ""
+                for res in result:
+                    prompt += res + "\n\n"
+                ctn = prompt
+                author_id = 0
+
+            except errors.ServerError:
+                error_count += 1
+                if error_count >= 5:
+                    new_messages = add_dm_message_to_list(
+                        bot,
+                        new_messages,
+                        author_id,
+                        ctn,
+                        datetime.now().isoformat(),
+                    )
+                    new_messages_raw.append((
+                        author_id,
+                        ctn,
+                        datetime.now().isoformat()
+                    ))
+                    new_messages = add_dm_message_to_list(
+                        bot,
+                        new_messages,
+                        0,
+                        "Le serveur de Google peine en ce moment, ou il n'y a plus de crédits : tu n'a pas pu répondre.",
+                        datetime.now().isoformat(),
+                    )
+                    new_messages_raw.append((
+                        0,
+                        "Le serveur de Google peine en ce moment, ou il n'y a plus de crédits : tu n'a pas pu répondre.",
+                        datetime.now().isoformat()
+                    ))
+                    await message.channel.send(
+                        f"{automatic_message}Désolé, mais le serveur de Google peine "
+                        "en ce moment, ou il n'y a plus de crédits. "
+                        "Veuillez réessayer plus tard !"
+                    )
+                    break
+                continue
+
+    for j, message_raw in enumerate(new_messages_raw):
+        author = message_raw[0]
+        content = message_raw[1]
+        date = message_raw[2]
         add_message(
             message.author.id,
-            message.author.id,
+            author,
             content,
-            "MP",
-            datetime.now().isoformat(),
-            dm=True
+            None,
+            date,
+            True
         )
-        await message.channel.send(
-            f"{automatic_message}Désolé, mais le serveur de Google peine "
-            "en ce moment, ou il n'y a plus de crédits. "
-            "Veuillez réessayer plus tard !"
-        )
+    new_messages_raw.clear()
 
 async def counting_process(bot, message: discord.Message):
     if message.author == bot.user:
